@@ -21,7 +21,7 @@ from textual.widgets import Button, DataTable, Footer, Header, Input, Label, Pro
 
 import datos
 
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 
 COLOR = {"Alta": "bold red", "Media": "yellow", "Baja": "green"}
 ICONO = {"Alta": "🔴", "Media": "🟡", "Baja": "🟢"}
@@ -29,6 +29,28 @@ TEMAS = ["textual-dark", "tokyo-night", "dracula", "gruvbox", "nord", "catppucci
 
 
 # ===================== VENTANAS EMERGENTES =====================
+
+class Bienvenida(ModalScreen):
+    """Presentación al iniciar. Se cierra con Enter, Espacio, Esc o un clic en cualquier parte."""
+
+    BINDINGS = [("enter", "cerrar", "Comenzar"), ("space", "cerrar", "Comenzar"), ("escape", "cerrar", "Comenzar")]
+
+    def compose(self) -> ComposeResult:
+        estrellas = "★" * 46
+        with Vertical(id="bienvenida"):
+            yield Label(estrellas, classes="estrellas")
+            yield Label("Bienvenido al Sistema de Gestión de Tareas", classes="titulo")
+            yield Label("Desarrollado por: Gerardo Huarniz Vargas")
+            yield Label(f"Versión {VERSION}", classes="nota")
+            yield Label(estrellas, classes="estrellas")
+            yield Label("Presiona Enter o haz clic para comenzar", classes="pista")
+
+    def on_click(self) -> None:
+        self.dismiss()
+
+    def action_cerrar(self) -> None:
+        self.dismiss()
+
 
 class FormularioTarea(ModalScreen):
     """Ventana para crear o editar una tarea. Al cerrarse devuelve un dict, o None si se cancela."""
@@ -172,7 +194,12 @@ class GestorTareas(App):
     #detalle { margin: 1 2 0 2; height: auto; min-height: 3; padding: 0 1; border: round $primary; }
     #barra   { height: auto; margin: 1 2; }
     #barra Label { width: auto; padding-right: 1; }
-    FormularioTarea, Confirmar, Estadisticas { align: center middle; }
+    Bienvenida, FormularioTarea, Confirmar, Estadisticas { align: center middle; }
+    #bienvenida { width: 54; height: auto; padding: 1 2; border: double $accent; background: $surface; }
+    #bienvenida Label { width: 100%; text-align: center; }
+    #bienvenida .estrellas { color: $warning; }
+    #bienvenida .titulo { margin: 1 0 0 0; }
+    #bienvenida .pista { margin-top: 1; color: $accent; text-style: bold; }
     .dialogo   { width: 64; height: auto; padding: 1 2; border: thick $accent; background: $surface; }
     .titulo    { text-style: bold; margin-bottom: 1; }
     .subtitulo { text-style: bold; margin-top: 1; }
@@ -223,6 +250,7 @@ class GestorTareas(App):
         tabla.add_columns("ID", "Nombre", "Estado", "Prioridad")
         self.refrescar()
         tabla.focus()
+        self.push_screen(Bienvenida())
 
         if self.aviso:
             self.notify(self.aviso, severity="warning", timeout=15)

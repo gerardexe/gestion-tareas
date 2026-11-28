@@ -15,7 +15,7 @@ sys.path.insert(0, str(RAIZ))
 
 from textual.widgets import DataTable, Static  # noqa: E402
 
-from gestion_tareas import Confirmar, Estadisticas, FormularioTarea, GestorTareas  # noqa: E402
+from gestion_tareas import Bienvenida, Confirmar, Estadisticas, FormularioTarea, GestorTareas  # noqa: E402
 
 
 async def escribir(pilot, texto):
@@ -31,7 +31,16 @@ async def probar_todo(archivo):
     # ---- 1. Primera vez: sin tareas, sin archivo ----
     app = GestorTareas(archivo)
     async with app.run_test(size=(100, 32)) as pilot:
+        # ---- 0. Bienvenida: aparece al iniciar, los atajos no actúan detrás, Enter la cierra ----
+        await pilot.pause()
+        assert isinstance(app.screen, Bienvenida)
+        await pilot.press("a")
+        assert isinstance(app.screen, Bienvenida), "un atajo atravesó la bienvenida"
+        await pilot.press("enter")
+        await pilot.pause()
+        assert not isinstance(app.screen, Bienvenida)
         tabla = app.query_one(DataTable)
+        assert app.focused is tabla
         assert tabla.row_count == 0
         assert "No hay tareas" in str(app.query_one("#detalle", Static).render())
 
@@ -116,6 +125,12 @@ async def probar_todo(archivo):
     # ---- 10. Memoria: al volver a abrir, todo sigue ahí ----
     app = GestorTareas(archivo)
     async with app.run_test(size=(100, 32)) as pilot:
+        # la bienvenida también se cierra con un clic en cualquier parte
+        await pilot.pause()
+        assert isinstance(app.screen, Bienvenida)
+        await pilot.click(offset=(2, 2))
+        await pilot.pause()
+        assert not isinstance(app.screen, Bienvenida)
         assert app.query_one(DataTable).row_count == 1
         assert app.tareas[0]["estado"] == "Completada"
         assert app.theme == tema_elegido
