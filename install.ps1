@@ -1,18 +1,32 @@
 # Instalador de gestion-tareas para Windows.
 # Uso (funciona en cmd y en PowerShell):
 #   powershell -NoProfile -c "irm https://raw.githubusercontent.com/gerardexe/gestion-tareas/main/install.ps1 | iex"
+# Instala la app y el vigilante de avisos, crea el acceso en el menú Inicio y activa los avisos.
 & {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'  # la barra de progreso hace muy lenta la descarga en PowerShell 5
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
     $dir = Join-Path $env:LOCALAPPDATA 'Programs\gestion-tareas'
+    $app = Join-Path $dir 'gestion-tareas.exe'
+    $avisos = Join-Path $dir 'gestion-tareas-avisos.exe'
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
 
+    # Windows no deja reemplazar un programa que está corriendo
+    if (Get-Process gestion-tareas -ErrorAction SilentlyContinue) {
+        throw 'Cierra la app gestion-tareas y vuelve a ejecutar este comando.'
+    }
+    Get-Process gestion-tareas-avisos -ErrorAction SilentlyContinue | Stop-Process -Force
+    Start-Sleep -Milliseconds 500
+
+    # Solo para pruebas: instalar desde una carpeta local en vez de descargar
+    $origen = $env:GESTION_TAREAS_ORIGEN
+    $url = 'https://github.com/gerardexe/gestion-tareas/releases/latest/download'
     Write-Host 'Descargando gestion-tareas...'
-    Invoke-WebRequest -UseBasicParsing `
-        -Uri 'https://github.com/gerardexe/gestion-tareas/releases/latest/download/gestion-tareas-windows-x64.exe' `
-        -OutFile (Join-Path $dir 'gestion-tareas.exe')
+    foreach ($par in @(@('gestion-tareas-windows-x64.exe', $app), @('gestion-tareas-avisos-windows-x64.exe', $avisos))) {
+        if ($origen) { Copy-Item (Join-Path $origen $par[0]) $par[1] -Force }
+        else { Invoke-WebRequest -UseBasicParsing -Uri "$url/$($par[0])" -OutFile $par[1] }
+    }
 
     # Agregar la carpeta al PATH del usuario (permanente) y de esta terminal (inmediato)
     $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
@@ -22,7 +36,20 @@
     }
     if (-not (($env:Path -split ';') -contains $dir)) { $env:Path += ";$dir" }
 
+    # Acceso en el menú Inicio ("Gestión de Tareas"; la ó se arma con su código para no depender
+    # de cómo PowerShell lea este archivo)
+    $nombre = "Gesti$([char]0x00F3)n de Tareas"
+    $acceso = (New-Object -ComObject WScript.Shell).CreateShortcut(
+        (Join-Path ([Environment]::GetFolderPath('Programs')) "$nombre.lnk"))
+    $acceso.TargetPath = $app
+    $acceso.Description = $nombre
+    $acceso.Save()
+
+    # Avisos con la app cerrada: arranque automático + iniciar ahora (respeta si se apagaron en la app)
+    & $app --configurar-avisos
+
     Write-Host ''
     Write-Host 'Listo. Para usarlo escribe: gestion-tareas' -ForegroundColor Green
+    Write-Host "(o b$([char]0x00FA)scalo en el men$([char]0x00FA) Inicio como '$nombre')"
     Write-Host '(Si dice que no se reconoce, cierra esta terminal y abre una nueva.)'
 }

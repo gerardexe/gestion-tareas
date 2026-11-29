@@ -1,6 +1,6 @@
 # Sistema de Gestión de Tareas (To-Do List)
 
-Aplicación de terminal para gestionar tareas personales: agregar, editar, completar, eliminar, buscar y ver estadísticas. Se usa con teclado o mouse, tiene temas de color y **guarda tus tareas automáticamente**.
+Aplicación de terminal para gestionar tareas personales: agregar, editar, completar, eliminar, buscar y ver estadísticas. Cada tarea puede tener **fecha y hora límite**, con avisos cuando se acerca o se pasa. Se usa con teclado o mouse, tiene temas de color y **guarda tus tareas automáticamente**.
 
 **Autor:** Gerardo Huarniz Vargas
 
@@ -26,7 +26,7 @@ Abre la **Terminal** y pega:
 curl -fsSL https://raw.githubusercontent.com/gerardexe/gestion-tareas/main/install.sh | sh
 ```
 
-Para **actualizar** a la última versión, vuelve a ejecutar el mismo comando. Tus tareas no se pierden.
+Para **actualizar** a la última versión, vuelve a ejecutar el mismo comando (con la app cerrada). Tus tareas no se pierden.
 
 ## Uso
 
@@ -35,6 +35,8 @@ Escribe en la terminal:
 ```
 gestion-tareas
 ```
+
+En Windows también puedes abrirla desde el **menú Inicio** ("Gestión de Tareas").
 
 > En Mac/Linux, si dice "command not found", cierra la terminal y abre una nueva.
 
@@ -47,8 +49,32 @@ gestion-tareas
 | `d` | Eliminar (pide confirmación) |
 | `/` | Buscar por nombre o descripción (`Esc` para volver) |
 | `s` | Estadísticas |
-| `t` | Cambiar el tema de color (`Ctrl+P` para ver todos) |
+| `t` | Cambiar el tema de color (7 temas) |
+| `v` | Activar / desactivar los avisos con la app cerrada |
 | `q` | Salir |
+
+### Fechas límite y avisos
+
+Al agregar o editar una tarea puedes ponerle una fecha (`día/mes/año`) y una hora de 24 h; ambas son opcionales. Si pones la fecha sin hora, vence al final de ese día. Las tareas se ordenan por fecha: las que vencen antes van arriba, luego las que no tienen fecha y al final las completadas.
+
+| Columna "Aviso" | Fecha | Significado |
+|---|---|---|
+| `VENCIDA` (blanco sobre rojo) | roja | Ya pasó la fecha |
+| `POR VENCER` (negro sobre ámbar) | naranja | Vence en menos de 24 horas |
+| `·` | celeste | Vence en los próximos 3 días |
+| — | gris tachada | Completada (sin avisos) |
+
+### Recordatorios
+
+Al poner fecha a una tarea puedes elegir cuándo avisarte: **1 semana antes**, **1 día antes**, **1 hora antes**, **15 min antes** o **a la hora** (por defecto: 1 día y 1 hora antes). Si la tarea no tiene hora, los avisos son a las 9:00 (1 día antes y el mismo día). Cuando llega el momento aparece una ventana con tres opciones: **Ya lo vi**, **Recordar en 10 min** o **Marcar como completada**. ### Avisos con la app cerrada
+
+Al instalar se activa un pequeño **vigilante** que arranca solo con el computador. Aunque la app esté cerrada, te muestra una **notificación del sistema** cuando llega un recordatorio y cuando una tarea se vence. Mientras la app está abierta, el vigilante se pausa y te avisa la app con su ventana 🔔 (así no recibes avisos dobles). Abajo en la app se ve si están activos; se activan o desactivan con la tecla `v`.
+
+- **Windows:** notificación en la esquina inferior derecha, con el nombre "Gestión de Tareas".
+- **Mac:** Centro de notificaciones. La primera vez el Mac pide permiso para mostrarlas.
+- **Linux:** notificaciones del escritorio (GNOME, KDE, etc.). Sin escritorio (servidores, WSL) no hay notificaciones.
+
+Además: al abrir la app te recuerda cuántas tareas están vencidas o por vencer, junto a la barra de progreso hay un contador, el detalle muestra cuánto falta ("Vence mañana a las 18:00"), y si una tarea se vence con la app abierta se pone roja sola y suena un pitido.
 
 Se ve mejor en una terminal moderna: Windows Terminal (viene en Windows 11), la Terminal de Mac o iTerm2, y cualquier terminal de Linux.
 
@@ -63,9 +89,27 @@ Para hacer una copia de seguridad, copia ese archivo.
 
 ## Desinstalar
 
-- **Windows (cmd):** `rmdir /s /q "%LOCALAPPDATA%\Programs\gestion-tareas"`
-- **Windows (PowerShell):** `Remove-Item -Recurse "$env:LOCALAPPDATA\Programs\gestion-tareas"`
-- **Mac/Linux:** `rm ~/.local/bin/gestion-tareas`
+Primero quita los avisos con la app cerrada (arranque automático y vigilante), luego el programa.
+
+**Windows (cmd):**
+```
+"%LOCALAPPDATA%\Programs\gestion-tareas\gestion-tareas.exe" --quitar-avisos
+rmdir /s /q "%LOCALAPPDATA%\Programs\gestion-tareas"
+del "%APPDATA%\Microsoft\Windows\Start Menu\Programs\Gesti*n de Tareas.lnk"
+```
+
+**Windows (PowerShell):**
+```
+& "$env:LOCALAPPDATA\Programs\gestion-tareas\gestion-tareas.exe" --quitar-avisos
+Remove-Item -Recurse "$env:LOCALAPPDATA\Programs\gestion-tareas"
+Remove-Item "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Gesti*n de Tareas.lnk"
+```
+
+**Mac/Linux:**
+```sh
+~/.local/bin/gestion-tareas --quitar-avisos
+rm ~/.local/bin/gestion-tareas ~/.local/bin/gestion-tareas-avisos
+```
 
 Esto quita el programa, pero deja tus tareas. Para borrarlas también, elimina la carpeta `.gestion-tareas` de tu carpeta personal.
 
@@ -79,5 +123,6 @@ python gestion_tareas.py        # ejecutar la app
 python tests/test_app.py        # pruebas automáticas (no tocan tus tareas reales)
 ```
 
-- `gestion_tareas.py`: la interfaz (Textual). `datos.py`: la memoria (JSON).
-- Publicar una versión nueva: actualiza `VERSION` en `gestion_tareas.py`, haz commit y luego `git tag vX.Y.Z && git push origin vX.Y.Z`. GitHub Actions prueba la app, compila el ejecutable para Windows, Mac y Linux, y lo publica en *Releases*. Si `VERSION` no coincide con la etiqueta, la publicación se detiene.
+- `gestion_tareas.py`: la interfaz (Textual). `datos.py`: la memoria (JSON). `fechas.py`: fechas límite y recordatorios. `vigilante.py` y `avisos.py`: el vigilante de avisos con la app cerrada.
+- Publicar una versión nueva: actualiza `VERSION` en `gestion_tareas.py`, haz commit y luego `git tag vX.Y.Z && git push origin vX.Y.Z`. GitHub Actions prueba todo, compila la app y el vigilante para Windows, Mac y Linux, prueba instalar y desinstalar, y lo publica en *Releases*. Si `VERSION` no coincide con la etiqueta, la publicación se detiene.
+- Probar en GitHub **sin publicar**: sube una rama que empiece con `prueba-` (por ejemplo `git push origin HEAD:prueba-avisos`).

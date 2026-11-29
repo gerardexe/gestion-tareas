@@ -27,16 +27,28 @@ def _validar(tarea):
             and tarea.get("estado") in ESTADOS
             and tarea.get("prioridad") in PRIORIDADES):
         raise ValueError(f"tarea inválida: {tarea!r}")
+    # Campos opcionales: las tareas de versiones anteriores no los tienen
+    vence = tarea.setdefault("vence", None)
+    if vence is not None:
+        datetime.fromisoformat(vence)  # lanza ValueError/TypeError si no es una fecha
+    for campo in ("recordatorios", "avisados"):
+        lista = tarea.setdefault(campo, [])
+        if not (isinstance(lista, list) and all(isinstance(c, str) for c in lista)):
+            raise ValueError(f"'{campo}' inválido en tarea {tarea['id']}")
+    posponer = tarea.setdefault("posponer", None)
+    if posponer is not None:
+        datetime.fromisoformat(posponer)
 
 
-def cargar(archivo=ARCHIVO):
+def cargar(archivo=ARCHIVO, apartar_danado=True):
     """
     Devuelve (datos, aviso).
-    - datos: {"tareas": [...], "ultimo_id": int, "tema": str | None}
+    - datos: {"tareas": [...], "ultimo_id": int, "tema": str | None, "avisos_segundo_plano": bool}
     - aviso: texto para mostrar al usuario, o None si todo salió bien.
     Si el archivo está dañado NO se borra: se renombra como copia y se empieza vacío.
+    Con apartar_danado=False (lo usa el vigilante) no se toca el archivo: se lanza ValueError.
     """
-    vacio = {"tareas": [], "ultimo_id": 0, "tema": None}
+    vacio = {"tareas": [], "ultimo_id": 0, "tema": None, "avisos_segundo_plano": True}
     if not archivo.exists():
         return vacio, None
 
@@ -49,9 +61,13 @@ def cargar(archivo=ARCHIVO):
             _validar(tarea)
         ultimo_id = max([contenido.get("ultimo_id", 0)] + [t["id"] for t in tareas])
         tema = contenido.get("tema")
+        avisos = contenido.get("avisos_segundo_plano", True)
         return {"tareas": tareas, "ultimo_id": ultimo_id,
-                "tema": tema if isinstance(tema, str) else None}, None
-    except (ValueError, KeyError, TypeError, AttributeError):
+                "tema": tema if isinstance(tema, str) else None,
+                "avisos_segundo_plano": avisos if isinstance(avisos, bool) else True}, None
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        if not apartar_danado:
+            raise ValueError(f"archivo de tareas dañado: {error}") from error
         copia = archivo.with_name(f"tareas-danado-{datetime.now():%Y%m%d-%H%M%S}.json")
         archivo.replace(copia)
         return vacio, f"El archivo de tareas estaba dañado. Se guardó una copia en {copia} y se empezó una lista nueva."
@@ -60,7 +76,8 @@ def cargar(archivo=ARCHIVO):
 def guardar(datos, archivo=ARCHIVO):
     """Guarda las tareas. Puede lanzar OSError (sin permisos, disco lleno...)."""
     archivo.parent.mkdir(parents=True, exist_ok=True)
-    temporal = archivo.with_suffix(".tmp")
+    # Temporal con el número de proceso: la app y el vigilante nunca escriben el mismo temporal
+    temporal = archivo.with_suffix(f".{os.getpid()}.tmp")
     temporal.write_text(json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
     # Reemplazo atómico: si se corta la luz a mitad de camino, queda el archivo anterior entero
     os.replace(temporal, archivo)

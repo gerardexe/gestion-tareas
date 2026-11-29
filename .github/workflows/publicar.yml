@@ -1,47 +1,112 @@
-# Al subir una etiqueta (ej. v1.0.0): compila el ejecutable para cada sistema,
-# lo prueba, lo publica como "Release" y luego prueba los instaladores de un solo comando.
+# Al subir una etiqueta (ej. v2.2.0): compila la app y el vigilante para cada sistema,
+# los prueba (incluido instalar y desinstalar), publica la versión ("Release") y
+# luego prueba el comando de instalación del README contra la versión publicada.
+# En una rama "prueba-*" hace todo lo anterior SIN publicar (para probar antes).
 name: Publicar versión
 
 on:
   push:
     tags: ["v*"]
+    branches: ["prueba-*"]
 
 jobs:
   compilar:
     strategy:
+      fail-fast: false
       matrix:
         include:
-          - { os: windows-latest,   asset: gestion-tareas-windows-x64.exe }
-          - { os: ubuntu-22.04,     asset: gestion-tareas-linux-x64 }
-          - { os: ubuntu-22.04-arm, asset: gestion-tareas-linux-arm64 }
-          - { os: macos-latest,     asset: gestion-tareas-macos-arm64 }
-          - { os: macos-15-intel,   asset: gestion-tareas-macos-x64 }
+          - { os: windows-latest,   plataforma: windows-x64, ext: ".exe" }
+          - { os: ubuntu-22.04,     plataforma: linux-x64,   ext: "" }
+          - { os: ubuntu-22.04-arm, plataforma: linux-arm64, ext: "" }
+          - { os: macos-latest,     plataforma: macos-arm64, ext: "" }
+          - { os: macos-15-intel,   plataforma: macos-x64,   ext: "" }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
         shell: bash
+    env:
+      APP: gestion-tareas-${{ matrix.plataforma }}${{ matrix.ext }}
+      AVISOS: gestion-tareas-avisos-${{ matrix.plataforma }}${{ matrix.ext }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt pyinstaller
-      - name: Pruebas de la app (robot de Textual)
+      - name: Pruebas de la app y del vigilante
         run: python tests/test_app.py
+
       # Textual y Rich cargan partes de sí mismos al vuelo: hay que pedirle a PyInstaller que las incluya todas
-      - run: pyinstaller --onefile --name gestion-tareas --collect-submodules textual --collect-submodules rich --collect-data textual gestion_tareas.py
-      - name: Probar el ejecutable (arranca y su versión coincide con la etiqueta)
+      - name: Compilar la app
+        run: pyinstaller --onefile --name gestion-tareas --collect-submodules textual --collect-submodules rich --collect-data textual gestion_tareas.py
+      # El vigilante no usa Textual (programa pequeño). En Windows, sin ventana de consola.
+      - name: Compilar el vigilante
+        run: pyinstaller --onefile --name gestion-tareas-avisos $([ "$RUNNER_OS" = Windows ] && echo --noconsole) avisos.py
+
+      - name: Probar los ejecutables
         run: |
-          exe=dist/gestion-tareas; [ -f "$exe.exe" ] && exe="$exe.exe"
-          "$exe" --version
-          "$exe" --version | grep -qxF "gestion-tareas ${GITHUB_REF_NAME#v}"
-      - run: mv dist/gestion-tareas* "${{ matrix.asset }}"
+          dist/gestion-tareas${{ matrix.ext }} --version
+          dist/gestion-tareas-avisos${{ matrix.ext }} --comprobar
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            dist/gestion-tareas${{ matrix.ext }} --version | grep -qxF "gestion-tareas ${GITHUB_REF_NAME#v}"
+          fi
+      - name: Preparar los archivos con su nombre final
+        run: |
+          mkdir paquete
+          mv dist/gestion-tareas${{ matrix.ext }} "paquete/$APP"
+          mv dist/gestion-tareas-avisos${{ matrix.ext }} "paquete/$AVISOS"
+
+      - name: Notificación de prueba (informativo; en GitHub no hay pantalla)
+        continue-on-error: true
+        run: python -c "import vigilante; print('el sistema aceptó la notificación:', vigilante.notificar('Prueba', 'GitHub Actions'))"
+
+      # ---- Instalar con los programas recién compilados, revisar el vigilante y desinstalar ----
+      - name: Instalar, revisar y desinstalar (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $env:GESTION_TAREAS_ORIGEN = "$PWD\paquete"
+          Get-Content install.ps1 -Raw | Invoke-Expression
+          $dir = "$env:LOCALAPPDATA\Programs\gestion-tareas"
+          & "$dir\gestion-tareas.exe" --version
+          Start-Sleep -Seconds 3
+          $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').GestionTareasAvisos
+          if (-not $run) { throw 'No se registró el arranque automático' }
+          if (-not (Get-Process gestion-tareas-avisos -ErrorAction SilentlyContinue)) { throw 'El vigilante no está corriendo' }
+          if (-not (Get-ChildItem ([Environment]::GetFolderPath('Programs')) -Filter 'Gesti*n de Tareas.lnk')) { throw 'Falta el acceso en el menú Inicio' }
+          & "$dir\gestion-tareas.exe" --quitar-avisos
+          Start-Sleep -Seconds 2
+          if ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').GestionTareasAvisos) { throw 'No se quitó el arranque automático' }
+          if (Get-Process gestion-tareas-avisos -ErrorAction SilentlyContinue) { throw 'El vigilante sigue corriendo' }
+          Write-Host 'Instalar / vigilante / desinstalar: OK'
+      - name: Instalar, revisar y desinstalar (Mac/Linux)
+        if: runner.os != 'Windows'
+        run: |
+          GESTION_TAREAS_ORIGEN="$PWD/paquete" sh install.sh
+          ~/.local/bin/gestion-tareas --version
+          sleep 3
+          if [ "$RUNNER_OS" = macOS ]; then
+            test -f ~/Library/LaunchAgents/com.gestiontareas.avisos.plist || { echo "Falta el arranque automático"; exit 1; }
+            # En GitHub no hay sesión gráfica: launchd puede no iniciarlo aquí (solo informativo)
+            pgrep -f gestion-tareas-avisos >/dev/null && echo "vigilante corriendo" || echo "vigilante no iniciado (normal sin sesión gráfica)"
+          else
+            test -f ~/.config/autostart/gestion-tareas-avisos.desktop || { echo "Falta el arranque automático"; exit 1; }
+            pgrep -f gestion-tareas-avisos >/dev/null || { echo "El vigilante no está corriendo"; exit 1; }
+          fi
+          ~/.local/bin/gestion-tareas --quitar-avisos
+          sleep 2
+          test ! -f ~/Library/LaunchAgents/com.gestiontareas.avisos.plist
+          test ! -f ~/.config/autostart/gestion-tareas-avisos.desktop
+          ! pgrep -f gestion-tareas-avisos >/dev/null
+          echo "Instalar / vigilante / desinstalar: OK"
+
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.asset }}
-          path: ${{ matrix.asset }}
+          name: ${{ matrix.plataforma }}
+          path: paquete/*
 
   publicar:
+    if: startsWith(github.ref, 'refs/tags/')
     needs: compilar
     runs-on: ubuntu-latest
     permissions:
@@ -67,6 +132,7 @@ jobs:
         run: |
           curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/install.sh | sh
           ~/.local/bin/gestion-tareas --version | grep -qxF "gestion-tareas ${GITHUB_REF_NAME#v}"
+          test -x ~/.local/bin/gestion-tareas-avisos
       # El mismo comando del README, pegado en cmd y en PowerShell
       - name: Instalar desde cmd (comando del README)
         if: runner.os == 'Windows'
@@ -80,3 +146,4 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "El instalador falló" }
           $v = & "$env:LOCALAPPDATA\Programs\gestion-tareas\gestion-tareas.exe" --version
           if ($v -ne "gestion-tareas $($env:GITHUB_REF_NAME.TrimStart('v'))") { throw "Versión inesperada: $v" }
+          if (-not (Test-Path "$env:LOCALAPPDATA\Programs\gestion-tareas\gestion-tareas-avisos.exe")) { throw "Falta el vigilante" }
