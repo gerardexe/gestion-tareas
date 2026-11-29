@@ -10,11 +10,13 @@ No necesitas instalar Python ni nada más. Copia el comando de tu sistema, péga
 
 ### Windows
 
-Abre **PowerShell** (tecla Windows → escribe `PowerShell` → Enter) y pega:
+Abre la **terminal** (tecla Windows → escribe `cmd` o `PowerShell` → Enter) y pega:
 
-```powershell
-irm https://raw.githubusercontent.com/gerardexe/gestion-tareas/main/install.ps1 | iex
 ```
+powershell -c "irm https://raw.githubusercontent.com/gerardexe/gestion-tareas/main/install.ps1 | iex"
+```
+
+Funciona tanto en el Símbolo del sistema (cmd) como en PowerShell. Al terminar, cierra la terminal y abre una nueva.
 
 ### Mac y Linux
 
@@ -61,7 +63,8 @@ Para hacer una copia de seguridad, copia ese archivo.
 
 ## Desinstalar
 
-- **Windows:** `Remove-Item -Recurse "$env:LOCALAPPDATA\Programs\gestion-tareas"`
+- **Windows (cmd):** `rmdir /s /q "%LOCALAPPDATA%\Programs\gestion-tareas"`
+- **Windows (PowerShell):** `Remove-Item -Recurse "$env:LOCALAPPDATA\Programs\gestion-tareas"`
 - **Mac/Linux:** `rm ~/.local/bin/gestion-tareas`
 
 Esto quita el programa, pero deja tus tareas. Para borrarlas también, elimina la carpeta `.gestion-tareas` de tu carpeta personal.

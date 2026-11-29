@@ -1,6 +1,6 @@
 # Instalador de gestion-tareas para Windows.
-# Uso (en PowerShell):
-#   irm https://raw.githubusercontent.com/gerardexe/gestion-tareas/main/install.ps1 | iex
+# Uso (funciona en cmd y en PowerShell):
+#   powershell -c "irm https://raw.githubusercontent.com/gerardexe/gestion-tareas/main/install.ps1 | iex"
 & {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'  # la barra de progreso hace muy lenta la descarga en PowerShell 5
@@ -24,4 +24,5 @@
 
     Write-Host ''
     Write-Host 'Listo. Para usarlo escribe: gestion-tareas' -ForegroundColor Green
+    Write-Host '(Si dice que no se reconoce, cierra esta terminal y abre una nueva.)'
 }
