@@ -67,10 +67,16 @@ jobs:
         run: |
           curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/install.sh | sh
           ~/.local/bin/gestion-tareas --version | grep -qxF "gestion-tareas ${GITHUB_REF_NAME#v}"
-      - name: Instalar como lo haría una persona y comprobar la versión (Windows, PowerShell 5)
+      # El mismo comando del README, pegado en cmd y en PowerShell
+      - name: Instalar desde cmd (comando del README)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: powershell -NoProfile -c "irm https://raw.githubusercontent.com/${{ github.repository }}/main/install.ps1 | iex"
+      - name: Instalar desde PowerShell (comando del README) y comprobar la versión
         if: runner.os == 'Windows'
         shell: powershell
         run: |
-          irm https://raw.githubusercontent.com/${{ github.repository }}/main/install.ps1 | iex
-          $v = gestion-tareas --version
+          powershell -NoProfile -c "irm https://raw.githubusercontent.com/${{ github.repository }}/main/install.ps1 | iex"
+          if ($LASTEXITCODE -ne 0) { throw "El instalador falló" }
+          $v = & "$env:LOCALAPPDATA\Programs\gestion-tareas\gestion-tareas.exe" --version
           if ($v -ne "gestion-tareas $($env:GITHUB_REF_NAME.TrimStart('v'))") { throw "Versión inesperada: $v" }

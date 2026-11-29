@@ -13,7 +13,7 @@ No necesitas instalar Python ni nada más. Copia el comando de tu sistema, péga
 Abre la **terminal** (tecla Windows → escribe `cmd` o `PowerShell` → Enter) y pega:
 
 ```
-powershell -c "irm https://raw.githubusercontent.com/gerardexe/gestion-tareas/main/install.ps1 | iex"
+powershell -NoProfile -c "irm https://raw.githubusercontent.com/gerardexe/gestion-tareas/main/install.ps1 | iex"
 ```
 
 Funciona tanto en el Símbolo del sistema (cmd) como en PowerShell. Al terminar, cierra la terminal y abre una nueva.
