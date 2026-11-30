@@ -24,6 +24,7 @@ AUMID = "GestionTareas.Avisos"              # identificador de las notificacione
 LATIDO_APP = "app-abierta"                  # la app lo actualiza cada minuto mientras está abierta
 CANDADO = "avisos.lock"                     # evita que corran dos vigilantes a la vez
 REGISTRO = "avisos.log"                     # errores del vigilante (no tiene ventana donde mostrarlos)
+DETENER = "detener-avisos"                  # si aparece, el vigilante se cierra solo (lo crean la app y el instalador)
 MAX_INDIVIDUALES = 3                        # más avisos que esto se agrupan en una sola notificación
 VENTANA_VENCIDAS = timedelta(hours=24)      # vencidas más antiguas se marcan sin notificar (evita avalanchas)
 WINDOWS = sys.platform == "win32"
@@ -206,6 +207,7 @@ def ejecutar(archivo=datos.ARCHIVO):
     if candado is None:
         return  # ya hay otro vigilante corriendo
     try:
+        (carpeta / DETENER).unlink(missing_ok=True)  # pedido viejo, dirigido al vigilante anterior
         if WINDOWS:
             registrar_nombre_windows()
         while True:
@@ -214,9 +216,35 @@ def ejecutar(archivo=datos.ARCHIVO):
                     return  # avisos apagados desde la app
             except (ValueError, KeyError, TypeError, OSError) as error:
                 registrar_error(carpeta, error)
-            time.sleep(60 - datetime.now().second)
+            if _esperar_minuto(carpeta):
+                return
     finally:
         soltar_candado(candado)
+
+
+def _esperar_minuto(carpeta):
+    """Espera al próximo minuto mirando cada segundo si le pidieron cerrarse. Devuelve True si se lo pidieron."""
+    fin = time.monotonic() + 60 - datetime.now().second
+    while time.monotonic() < fin:
+        if (carpeta / DETENER).exists():
+            (carpeta / DETENER).unlink(missing_ok=True)
+            return True
+        time.sleep(1)
+    return False
+
+
+def pedir_detener(carpeta=datos.ARCHIVO.parent, espera=5):
+    """Le pide al vigilante que se cierre solo. Cerrarse solo le permite borrar su carpeta temporal,
+    cosa que no alcanza a hacer si se lo fuerza. Devuelve True si ya no está corriendo."""
+    if not esta_corriendo(carpeta):
+        return True
+    (carpeta / DETENER).touch()
+    fin = time.monotonic() + espera
+    while time.monotonic() < fin:
+        if not esta_corriendo(carpeta):
+            return True
+        time.sleep(0.2)
+    return False
 
 
 # ===================== ARRANQUE AUTOMÁTICO =====================
@@ -293,7 +321,9 @@ def _lanzar(ruta):
 
 
 def _detener():
-    if WINDOWS:
+    if pedir_detener() and not MAC:
+        return
+    if WINDOWS:  # no respondió (versión vieja o colgado): a la fuerza
         _ejecutar_orden(["taskkill", "/IM", "gestion-tareas-avisos.exe", "/F"])
     elif MAC:
         _ejecutar_orden(["launchctl", "bootout", f"gui/{os.getuid()}", str(PLIST_MAC)])

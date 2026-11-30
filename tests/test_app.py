@@ -513,6 +513,24 @@ def probar_vigilante(carpeta):
     v.soltar_candado(candado)
     assert not v.esta_corriendo(carpeta)
 
+    # Se cierra solo cuando se le pide (así borra su carpeta temporal); un pedido viejo no lo detiene al arrancar
+    import threading
+    preparar([])
+    (carpeta / v.DETENER).touch()
+    registrar, v.registrar_nombre_windows = v.registrar_nombre_windows, lambda: None
+    hilo = threading.Thread(target=v.ejecutar, args=(archivo,), daemon=True)
+    hilo.start()
+    time.sleep(2.5)
+    assert hilo.is_alive() and not (carpeta / v.DETENER).exists()   # borró el pedido viejo y sigue
+    inicio = time.monotonic()
+    assert v.pedir_detener(carpeta)
+    hilo.join(1)
+    assert not hilo.is_alive() and time.monotonic() - inicio < 3
+    assert not (carpeta / v.DETENER).exists() and not v.esta_corriendo(carpeta)
+    assert v.pedir_detener(carpeta)                                  # sin vigilante: no espera ni deja el pedido
+    assert not (carpeta / v.DETENER).exists()
+    v.registrar_nombre_windows = registrar
+
     # Desde el código fuente (no instalado) no toca el arranque automático del sistema
     assert v.configurar(True) == "El vigilante solo funciona en la versión instalada."
 

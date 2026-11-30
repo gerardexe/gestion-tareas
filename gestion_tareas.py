@@ -27,7 +27,7 @@ import fechas
 import actualizaciones
 import vigilante
 
-VERSION = "2.3.0"
+VERSION = "2.3.1"
 
 COLOR = {"Alta": "bold red", "Media": "yellow", "Baja": "green"}
 ICONO = {"Alta": "🔴", "Media": "🟡", "Baja": "🟢"}

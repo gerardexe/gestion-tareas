@@ -74,16 +74,24 @@ jobs:
           if (-not $run) { throw 'No se registró el arranque automático' }
           if (-not (Get-Process gestion-tareas-avisos -ErrorAction SilentlyContinue)) { throw 'El vigilante no está corriendo' }
           if (-not (Get-ChildItem ([Environment]::GetFolderPath('Programs')) -Filter 'Gesti*n de Tareas.lnk')) { throw 'Falta el acceso en el menú Inicio' }
+          # Actualizar encima (con el vigilante corriendo) también tiene que funcionar
+          Get-Content install.ps1 -Raw | Invoke-Expression
+          Start-Sleep -Seconds 3
+          if (-not (Get-Process gestion-tareas-avisos -ErrorAction SilentlyContinue)) { throw 'El vigilante no volvió a arrancar' }
           & "$dir\gestion-tareas.exe" --quitar-avisos
           Start-Sleep -Seconds 2
           if ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').GestionTareasAvisos) { throw 'No se quitó el arranque automático' }
           if (Get-Process gestion-tareas-avisos -ErrorAction SilentlyContinue) { throw 'El vigilante sigue corriendo' }
+          $restos = Get-ChildItem $env:TEMP -Directory -Filter '_MEI*' -ErrorAction SilentlyContinue
+          if ($restos) { throw "Quedaron carpetas temporales: $($restos.Name -join ', ')" }
           Write-Host 'Instalar / vigilante / desinstalar: OK'
       - name: Instalar, revisar y desinstalar (Mac/Linux)
         if: runner.os != 'Windows'
         run: |
           GESTION_TAREAS_ORIGEN="$PWD/paquete" sh install.sh
           ~/.local/bin/gestion-tareas --version
+          sleep 3
+          GESTION_TAREAS_ORIGEN="$PWD/paquete" sh install.sh   # actualizar encima
           sleep 3
           if [ "$RUNNER_OS" = macOS ]; then
             test -f ~/Library/LaunchAgents/com.gestiontareas.avisos.plist || { echo "Falta el arranque automático"; exit 1; }
@@ -98,6 +106,7 @@ jobs:
           test ! -f ~/Library/LaunchAgents/com.gestiontareas.avisos.plist
           test ! -f ~/.config/autostart/gestion-tareas-avisos.desktop
           ! pgrep -f gestion-tareas-avisos >/dev/null
+          if ls -d "${TMPDIR:-/tmp}"/_MEI* 2>/dev/null; then echo "Quedaron carpetas temporales"; exit 1; fi
           echo "Instalar / vigilante / desinstalar: OK"
 
       - uses: actions/upload-artifact@v4

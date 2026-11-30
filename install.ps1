@@ -16,8 +16,28 @@
     if (Get-Process gestion-tareas -ErrorAction SilentlyContinue) {
         throw 'Cierra la app gestion-tareas y vuelve a ejecutar este comando.'
     }
-    Get-Process gestion-tareas-avisos -ErrorAction SilentlyContinue | Stop-Process -Force
-    Start-Sleep -Milliseconds 500
+    # Pedirle al vigilante que se cierre solo, para que borre su carpeta temporal; si no responde
+    # en 5 segundos (versiones anteriores a la 2.3.1), se cierra a la fuerza
+    if (Get-Process gestion-tareas-avisos -ErrorAction SilentlyContinue) {
+        New-Item -ItemType File -Force -Path (Join-Path $HOME '.gestion-tareas\detener-avisos') | Out-Null
+        for ($i = 0; $i -lt 25 -and (Get-Process gestion-tareas-avisos -ErrorAction SilentlyContinue); $i++) {
+            Start-Sleep -Milliseconds 200
+        }
+        Get-Process gestion-tareas-avisos -ErrorAction SilentlyContinue | Stop-Process -Force
+        Start-Sleep -Milliseconds 500
+    }
+
+    # Borrar las carpetas temporales (_MEI...) que dejan los programas cerrados a la fuerza.
+    # Solo las que nadie usa: si su python*.dll no se puede abrir, un programa la está usando y se deja.
+    Get-ChildItem $env:TEMP -Directory -Filter '_MEI*' -ErrorAction SilentlyContinue | ForEach-Object {
+        $dll = Get-ChildItem $_.FullName -Filter 'python*.dll' -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($dll) {
+            try {
+                [IO.File]::Open($dll.FullName, 'Open', 'ReadWrite', 'None').Close()
+                Remove-Item $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
+            } catch {}
+        }
+    }
 
     # Solo para pruebas: instalar desde una carpeta local en vez de descargar
     $origen = $env:GESTION_TAREAS_ORIGEN
