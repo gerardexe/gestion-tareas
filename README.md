@@ -26,7 +26,7 @@ Abre la **Terminal** y pega:
 curl -fsSL https://raw.githubusercontent.com/gerardexe/gestion-tareas/main/install.sh | sh
 ```
 
-Para **actualizar** a la última versión, vuelve a ejecutar el mismo comando (con la app cerrada). Tus tareas no se pierden.
+Para **actualizar** a la última versión, vuelve a ejecutar el mismo comando (con la app cerrada). Tus tareas no se pierden. Desde la versión 2.3.0, la app revisa una vez al día si hay una versión nueva y te avisa; con la tecla `u` ves y copias el comando para actualizar. (La consulta a GitHub es anónima: solo pide el número de la última versión.)
 
 ## Uso
 
@@ -51,6 +51,7 @@ En Windows también puedes abrirla desde el **menú Inicio** ("Gestión de Tarea
 | `s` | Estadísticas |
 | `t` | Cambiar el tema de color (7 temas) |
 | `v` | Activar / desactivar los avisos con la app cerrada |
+| `u` | Ver cómo actualizar (solo aparece si hay una versión nueva) |
 | `q` | Salir |
 
 ### Fechas límite y avisos

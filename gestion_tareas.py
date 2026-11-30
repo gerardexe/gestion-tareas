@@ -24,9 +24,10 @@ from textual.widgets import (Button, Checkbox, DataTable, Footer, Header, Input,
 
 import datos
 import fechas
+import actualizaciones
 import vigilante
 
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 
 COLOR = {"Alta": "bold red", "Media": "yellow", "Baja": "green"}
 ICONO = {"Alta": "🔴", "Media": "🟡", "Baja": "🟢"}
@@ -236,6 +237,40 @@ class VentanaRecordatorio(ModalScreen):
         self.dismiss("visto")
 
 
+class VentanaActualizacion(ModalScreen):
+    """Cómo actualizar a la versión nueva, con un botón para copiar el comando."""
+
+    BINDINGS = [("escape", "cerrar", "Cerrar")]
+
+    def __init__(self, nueva):
+        super().__init__()
+        self.nueva = nueva
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="dialogo", id="actualizacion-dialogo"):
+            yield Label(f"⬆️  Hay una versión nueva: {self.nueva} (tienes la {VERSION})", classes="titulo")
+            yield Label("Para actualizar, cierra la app (tecla q) y pega en la terminal:")
+            yield Static(actualizaciones.COMANDO, id="comando")
+            yield Label("Tus tareas no se pierden al actualizar.", classes="nota")
+            with Horizontal(classes="botones"):
+                yield Button("Copiar comando", variant="success", id="copiar")
+                yield Button("Cerrar", variant="primary", id="cerrar")
+
+    def on_mount(self) -> None:
+        self.query_one("#copiar", Button).focus()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "copiar":
+            # Dos vías: la del sistema (clip / pbcopy) y la de la terminal (Windows Terminal, iTerm, etc.)
+            actualizaciones.copiar_al_portapapeles(actualizaciones.COMANDO)
+            self.app.copy_to_clipboard(actualizaciones.COMANDO)
+            self.notify("Comando copiado. Cierra la app y pégalo en la terminal.")
+        self.dismiss()
+
+    def action_cerrar(self) -> None:
+        self.dismiss()
+
+
 class Confirmar(ModalScreen):
     """Ventana de sí/no. Al cerrarse devuelve True o False."""
 
@@ -332,11 +367,15 @@ class GestorTareas(App):
     #barra Label { width: auto; padding-right: 1; }
     #alertas { margin-left: 2; }
     #estado-avisos { margin: 0 2; height: 1; }
+    #actualizacion { margin: 0 2; height: 1; color: $celeste; text-style: bold; display: none; }
+    #actualizacion-dialogo { width: 96; }
+    #comando { background: $boost; padding: 0 1; margin: 1 0; }
     .fecha-hora { height: auto; }
     .fecha-hora MaskedInput { width: 1fr; }
     #fecha { margin-right: 1; }
     .recordatorios { grid-size: 3; grid-rows: 1; grid-gutter: 0 1; height: auto; margin-bottom: 1; }
-    Bienvenida, FormularioTarea, Confirmar, Estadisticas, VentanaRecordatorio { align: center middle; }
+    Bienvenida, FormularioTarea, Confirmar, Estadisticas, VentanaRecordatorio, VentanaActualizacion {
+        align: center middle; }
     #recordatorio { width: 76; }
     #recordatorio .cuando { margin-top: 1; }
     #bienvenida { width: 54; height: auto; padding: 1 2; border: double $celeste; background: $surface; }
@@ -363,6 +402,7 @@ class GestorTareas(App):
         ("s", "estadisticas", "Estadísticas"),
         ("t", "cambiar_tema", "Tema"),
         ("v", "avisos", "Avisos"),
+        ("u", "actualizar", "Actualizar"),   # solo aparece si hay una versión nueva
         Binding("escape", "volver_tabla", "Volver", show=False),
         ("q", "quit", "Salir"),
     ]
@@ -382,6 +422,10 @@ class GestorTareas(App):
         self.vencidas_ids = set()   # para detectar las tareas que se vencen con la app abierta
         self.cola_recordatorios = []        # (tarea, motivo) esperando su ventana
         self.mostrando_recordatorio = False
+        # Aviso de versión nueva: solo en la versión instalada (desde el código o en las pruebas, no consulta)
+        self.buscar_version = actualizaciones.version_nueva if getattr(sys, "frozen", False) else None
+        self.version_disponible = None
+        self.bienvenida_cerrada = False
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
@@ -395,6 +439,7 @@ class GestorTareas(App):
             yield ProgressBar(show_eta=False, id="progreso")
             yield Label(id="alertas")
         yield Label(id="estado-avisos")
+        yield Label(id="actualizacion")
         yield Footer()
 
     def on_mount(self) -> None:
@@ -413,6 +458,9 @@ class GestorTareas(App):
         tabla.focus()
         self.push_screen(Bienvenida(), self.al_cerrar_bienvenida)
         self.set_interval(60, self.revisar_vencimientos)  # revisa cada minuto
+        if self.buscar_version:
+            # En segundo plano: la app no se congela aunque GitHub tarde o no haya internet
+            self.run_worker(self.consultar_version, thread=True, exit_on_error=False)
 
         if self.aviso:
             self.notify(self.aviso, severity="warning", timeout=15)
@@ -422,9 +470,35 @@ class GestorTareas(App):
     def check_action(self, action, parameters):
         # Con una ventana emergente abierta, los atajos de la tabla no actúan sobre lo que hay detrás
         if isinstance(self.screen, ModalScreen) and action in {
-                "agregar", "editar", "completar", "eliminar", "estadisticas", "buscar", "avisos"}:
+                "agregar", "editar", "completar", "eliminar", "estadisticas", "buscar", "avisos", "actualizar"}:
             return False
+        if action == "actualizar" and not self.version_disponible:
+            return False   # sin versión nueva, la tecla u no aparece ni hace nada
         return True
+
+    # ---------- Aviso de versión nueva ----------
+    def consultar_version(self) -> None:
+        """Corre en un hilo aparte."""
+        nueva = self.buscar_version(VERSION, self.archivo.parent)
+        if nueva:
+            self.call_from_thread(self.mostrar_actualizacion, nueva)
+
+    def mostrar_actualizacion(self, nueva) -> None:
+        self.version_disponible = nueva
+        linea = self.query_one("#actualizacion", Label)
+        linea.update(f"⬆️  Versión {nueva} disponible (tienes la {VERSION}): tecla u para ver cómo actualizar")
+        linea.display = True
+        self.refresh_bindings()
+        if self.bienvenida_cerrada:   # si la bienvenida sigue abierta, se avisa al cerrarla
+            self.avisar_actualizacion()
+
+    def avisar_actualizacion(self) -> None:
+        self.notify(f"Hay una versión nueva: {self.version_disponible}. Presiona u para ver cómo actualizar.",
+                    title="⬆️ Actualización disponible", timeout=12)
+
+    def action_actualizar(self) -> None:
+        if self.version_disponible:
+            self.push_screen(VentanaActualizacion(self.version_disponible))
 
     # ---------- Guardar ----------
     def guardar(self) -> None:
@@ -528,6 +602,9 @@ class GestorTareas(App):
 
     # ---------- Avisos de vencimiento ----------
     def al_cerrar_bienvenida(self, _=None) -> None:
+        self.bienvenida_cerrada = True
+        if self.version_disponible:
+            self.avisar_actualizacion()
         self.resumen_inicial()
         self.revisar_recordatorios()   # incluye los que llegaron mientras la app estaba cerrada
 

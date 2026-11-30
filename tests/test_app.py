@@ -543,6 +543,77 @@ async def probar_app_y_vigilante(carpeta):
     assert enviados == []                                            # sin aviso repetido
 
 
+def probar_logica_actualizaciones(carpeta):
+    """Comparar versiones y consultar GitHub como máximo una vez al día (con un GitHub falso)."""
+    from datetime import date
+    import actualizaciones as a
+
+    consultas = []
+
+    def github(respuesta):
+        def consultar():
+            consultas.append(1)
+            return respuesta
+        return consultar
+
+    hoy, manana = date(2026, 11, 30), date(2026, 12, 1)
+    assert a.version_nueva("2.3.0", carpeta, hoy, github("2.4.0")) == "2.4.0"
+    assert a.version_nueva("2.3.0", carpeta, hoy, github("9.9.9")) == "2.4.0"   # mismo día: usa lo guardado
+    assert len(consultas) == 1
+    assert a.version_nueva("2.4.0", carpeta, hoy, github("2.4.0")) is None      # ya está al día
+    assert a.version_nueva("2.10.0", carpeta, manana, github("2.9.0")) is None   # 2.10 > 2.9 (no es texto)
+    assert len(consultas) == 2                                                    # otro día: consulta de nuevo
+    (carpeta / a.CACHE).unlink()
+    assert a.version_nueva("2.3.0", carpeta, hoy, github(None)) is None          # sin internet
+    assert not (carpeta / a.CACHE).exists()                                      # y no se guarda nada
+    assert a.version_nueva("2.3.0", carpeta, hoy, github("basura")) is None      # respuesta rara: se ignora
+
+
+async def probar_aviso_actualizacion(carpeta):
+    """Notificación al cerrar la bienvenida, línea fija abajo y tecla u con el botón Copiar."""
+    import actualizaciones
+    from gestion_tareas import VentanaActualizacion
+
+    avisos, copiados = [], []
+    original = actualizaciones.copiar_al_portapapeles
+    actualizaciones.copiar_al_portapapeles = lambda texto: copiados.append(texto) or True  # no toca tu portapapeles
+    try:
+        # Con versión nueva
+        app = GestorTareas(carpeta / "tareas.json")
+        app.buscar_version = lambda actual, carpeta_: "9.9.9"
+        app.notify = lambda mensaje, **_: avisos.append(mensaje)
+        app.copy_to_clipboard = lambda texto: None
+        async with app.run_test(size=(110, 34)) as pilot:
+            await pilot.pause(0.3)                          # la consulta corre en un hilo aparte
+            assert not any("9.9.9" in a for a in avisos)   # con la bienvenida abierta, todavía no avisa
+            await pilot.press("enter")
+            await pilot.pause()
+            assert any("Hay una versión nueva: 9.9.9" in a for a in avisos), avisos
+            linea = app.query_one("#actualizacion")
+            assert linea.display and "Versión 9.9.9 disponible" in str(linea.render())
+            await pilot.press("u")
+            await pilot.pause()
+            assert isinstance(app.screen, VentanaActualizacion)
+            await pilot.click("#copiar")
+            await pilot.pause()
+            assert copiados == [actualizaciones.COMANDO] and not isinstance(app.screen, VentanaActualizacion)
+
+        # Sin versión nueva: no hay línea, ni aviso, y la tecla u no hace nada
+        avisos.clear()
+        app = GestorTareas(carpeta / "tareas.json")
+        app.buscar_version = lambda actual, carpeta_: None
+        app.notify = lambda mensaje, **_: avisos.append(mensaje)
+        async with app.run_test(size=(110, 34)) as pilot:
+            await pilot.pause(0.3)
+            await pilot.press("enter", "u")
+            await pilot.pause()
+            assert not app.query_one("#actualizacion").display
+            assert not isinstance(app.screen, VentanaActualizacion)
+            assert not any("versión nueva" in a for a in avisos)
+    finally:
+        actualizaciones.copiar_al_portapapeles = original
+
+
 def probar_version():
     salida = subprocess.run([sys.executable, str(RAIZ / "gestion_tareas.py"), "--version"],
                             capture_output=True, text=True, check=True).stdout
@@ -564,5 +635,9 @@ if __name__ == "__main__":
         probar_vigilante(Path(tmp))
     with tempfile.TemporaryDirectory() as tmp:
         asyncio.run(probar_app_y_vigilante(Path(tmp)))
+    with tempfile.TemporaryDirectory() as tmp:
+        probar_logica_actualizaciones(Path(tmp))
+    with tempfile.TemporaryDirectory() as tmp:
+        asyncio.run(probar_aviso_actualizacion(Path(tmp)))
     probar_version()
     print("TODAS LAS PRUEBAS PASARON")
