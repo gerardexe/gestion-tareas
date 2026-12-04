@@ -19,6 +19,7 @@ from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Grid, Horizontal, Vertical, VerticalScroll
+from textual.css.query import NoMatches
 from textual.screen import ModalScreen
 from textual.theme import Theme
 from textual.widgets import (Button, Checkbox, ContentSwitcher, DataTable, Footer, Input, Label, MaskedInput,
@@ -972,11 +973,17 @@ class GestorTareas(App):
     def tic(self) -> None:
         """Cada medio segundo: el reloj y la animación de Mimi."""
         self.paso += 1
-        self.query_one("#reloj", Label).update(self.ahora().strftime("%H:%M"))
-        self.dibujar_mimi()
+        try:
+            self.query_one("#reloj", Label).update(self.ahora().strftime("%H:%M"))
+            self.dibujar_mimi()
+        except NoMatches:
+            pass   # la app se está cerrando: la pantalla ya no existe
 
     def mostrar_mimi(self) -> None:
-        self.query_one("#abajo", ContentSwitcher).current = "tarjeta-mimi"
+        try:
+            self.query_one("#abajo", ContentSwitcher).current = "tarjeta-mimi"
+        except NoMatches:
+            pass   # el temporizador llegó con la app cerrándose
 
     def ver_detalle(self) -> None:
         """Al moverse por las tareas se ve su detalle; tras unos segundos quietos, vuelve Mimi."""
