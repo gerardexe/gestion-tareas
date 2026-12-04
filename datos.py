@@ -31,7 +31,7 @@ def _validar(tarea):
     vence = tarea.setdefault("vence", None)
     if vence is not None:
         datetime.fromisoformat(vence)  # lanza ValueError/TypeError si no es una fecha
-    for campo in ("recordatorios", "avisados"):
+    for campo in ("recordatorios", "avisados", "mimi"):   # mimi: lo que ya contó para la mascota
         lista = tarea.setdefault(campo, [])
         if not (isinstance(lista, list) and all(isinstance(c, str) for c in lista)):
             raise ValueError(f"'{campo}' inválido en tarea {tarea['id']}")
@@ -43,12 +43,13 @@ def _validar(tarea):
 def cargar(archivo=ARCHIVO, apartar_danado=True):
     """
     Devuelve (datos, aviso).
-    - datos: {"tareas": [...], "ultimo_id": int, "tema": str | None, "avisos_segundo_plano": bool}
+    - datos: {"tareas": [...], "ultimo_id": int, "tema": str | None, "avisos_segundo_plano": bool,
+               "mascota": dict | None}   (None: el archivo es de antes de Mimi)
     - aviso: texto para mostrar al usuario, o None si todo salió bien.
     Si el archivo está dañado NO se borra: se renombra como copia y se empieza vacío.
     Con apartar_danado=False (lo usa el vigilante) no se toca el archivo: se lanza ValueError.
     """
-    vacio = {"tareas": [], "ultimo_id": 0, "tema": None, "avisos_segundo_plano": True}
+    vacio = {"tareas": [], "ultimo_id": 0, "tema": None, "avisos_segundo_plano": True, "mascota": None}
     if not archivo.exists():
         return vacio, None
 
@@ -62,9 +63,11 @@ def cargar(archivo=ARCHIVO, apartar_danado=True):
         ultimo_id = max([contenido.get("ultimo_id", 0)] + [t["id"] for t in tareas])
         tema = contenido.get("tema")
         avisos = contenido.get("avisos_segundo_plano", True)
+        mascota = contenido.get("mascota")
         return {"tareas": tareas, "ultimo_id": ultimo_id,
                 "tema": tema if isinstance(tema, str) else None,
-                "avisos_segundo_plano": avisos if isinstance(avisos, bool) else True}, None
+                "avisos_segundo_plano": avisos if isinstance(avisos, bool) else True,
+                "mascota": mascota if isinstance(mascota, dict) else None}, None
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         if not apartar_danado:
             raise ValueError(f"archivo de tareas dañado: {error}") from error

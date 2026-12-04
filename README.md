@@ -1,6 +1,6 @@
 # Sistema de Gestión de Tareas (To-Do List)
 
-Aplicación de terminal para gestionar tareas personales: agregar, editar, completar, eliminar, buscar y ver estadísticas. Cada tarea puede tener **fecha y hora límite**, con avisos cuando se acerca o se pasa. Se usa con teclado o mouse, tiene temas de color y **guarda tus tareas automáticamente**.
+Aplicación de terminal para gestionar tareas personales: agregar, editar, completar, eliminar, buscar y ver estadísticas. Cada tarea puede tener **fecha y hora límite**, con avisos cuando se acerca o se pasa. Se usa con teclado o mouse, tiene temas de color y **guarda tus tareas automáticamente**. Te acompaña **Mimi**, una mascota que sube de nivel mientras avanzas con tus tareas.
 
 **Autor:** Gerardo Huarniz Vargas
 
@@ -49,7 +49,8 @@ En Windows también puedes abrirla desde el **menú Inicio** ("Gestión de Tarea
 | `d` | Eliminar (pide confirmación) |
 | `/` | Buscar por nombre o descripción (`Esc` para volver) |
 | `s` | Estadísticas |
-| `t` | Cambiar el tema de color (7 temas) |
+| `t` | Cambiar el tema de color (Mimi, oscuro y claro) |
+| `m` | Abrir / cerrar el panel de Mimi |
 | `v` | Activar / desactivar los avisos con la app cerrada |
 | `u` | Ver cómo actualizar (solo aparece si hay una versión nueva) |
 | `q` | Salir |
@@ -61,13 +62,32 @@ Al agregar o editar una tarea puedes ponerle una fecha (`día/mes/año`) y una h
 | Columna "Aviso" | Fecha | Significado |
 |---|---|---|
 | `VENCIDA` (blanco sobre rojo) | roja | Ya pasó la fecha |
-| `POR VENCER` (negro sobre ámbar) | naranja | Vence en menos de 24 horas |
+| `POR VENCER` (oscuro sobre amarillo) | amarilla | Vence en menos de 24 horas |
 | `·` | celeste | Vence en los próximos 3 días |
 | — | gris tachada | Completada (sin avisos) |
+| — | — | Sin fecha límite |
 
 ### Recordatorios
 
-Al poner fecha a una tarea puedes elegir cuándo avisarte: **1 semana antes**, **1 día antes**, **1 hora antes**, **15 min antes** o **a la hora** (por defecto: 1 día y 1 hora antes). Si la tarea no tiene hora, los avisos son a las 9:00 (1 día antes y el mismo día). Cuando llega el momento aparece una ventana con tres opciones: **Ya lo vi**, **Recordar en 10 min** o **Marcar como completada**. ### Avisos con la app cerrada
+Al poner fecha a una tarea puedes elegir cuándo avisarte: **1 semana antes**, **1 día antes**, **1 hora antes**, **15 min antes** o **a la hora** (por defecto: 1 día y 1 hora antes). Si la tarea no tiene hora, los avisos son a las 9:00 (1 día antes y el mismo día). Cuando llega el momento aparece una ventana con tres opciones: **Ya lo vi**, **Recordar en 10 min** o **Marcar como completada**.
+
+### Mimi, tu mascota
+
+Abajo de la lista vive **Mimi**: muestra su ánimo, su nivel, su racha y su experiencia (XP). Al moverte por las tareas, ese recuadro muestra el detalle de la tarea seleccionada y, tras unos segundos, vuelve Mimi. Con la tecla `m` se abre su panel a la derecha, con todos sus datos, su evolución y el botón para **cambiarle el nombre**.
+
+| Acción | XP |
+|---|---|
+| Agregar una tarea | +10 (máx. 5 al día) |
+| Completar una tarea | +40 (una sola vez por tarea) |
+| Completarla antes de su fecha límite | +20 extra |
+| Abrir la app cada día (racha) | +15 |
+| Dejar que una tarea se venza | −10 (y Mimi se pone triste) |
+
+- Tiene **50 niveles**: cada 10 cambia por completo (gatito bebé → aprendiz → mago → caballero → rey → **legendario**) y cada 5 gana un accesorio. Nunca baja de nivel.
+- La **racha** vuelve a empezar si faltas un día, pero te perdona 1 día por semana.
+- La primera vez que abres la app, Mimi se presenta. Si vienes de una versión anterior, empieza en el **Nv. 2** de regalo, y lo que ya tenías hecho (completadas o vencidas) no suma ni resta XP.
+
+### Avisos con la app cerrada
 
 Al instalar se activa un pequeño **vigilante** que arranca solo con el computador. Aunque la app esté cerrada, te muestra una **notificación del sistema** cuando llega un recordatorio y cuando una tarea se vence. Mientras la app está abierta, el vigilante se pausa y te avisa la app con su ventana 🔔 (así no recibes avisos dobles). Abajo en la app se ve si están activos; se activan o desactivan con la tecla `v`.
 
@@ -124,6 +144,6 @@ python gestion_tareas.py        # ejecutar la app
 python tests/test_app.py        # pruebas automáticas (no tocan tus tareas reales)
 ```
 
-- `gestion_tareas.py`: la interfaz (Textual). `datos.py`: la memoria (JSON). `fechas.py`: fechas límite y recordatorios. `vigilante.py` y `avisos.py`: el vigilante de avisos con la app cerrada.
+- `gestion_tareas.py`: la interfaz (Textual). `datos.py`: la memoria (JSON). `fechas.py`: fechas límite y recordatorios. `mascota.py`: Mimi (dibujos y reglas de XP). `vigilante.py` y `avisos.py`: el vigilante de avisos con la app cerrada.
 - Publicar una versión nueva: actualiza `VERSION` en `gestion_tareas.py`, haz commit y luego `git tag vX.Y.Z && git push origin vX.Y.Z`. GitHub Actions prueba todo, compila la app y el vigilante para Windows, Mac y Linux, prueba instalar y desinstalar, y lo publica en *Releases*. Si `VERSION` no coincide con la etiqueta, la publicación se detiene.
 - Probar en GitHub **sin publicar**: sube una rama que empiece con `prueba-` (por ejemplo `git push origin HEAD:prueba-avisos`).

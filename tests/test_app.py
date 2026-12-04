@@ -15,7 +15,8 @@ sys.path.insert(0, str(RAIZ))
 
 from textual.widgets import DataTable, Static  # noqa: E402
 
-from gestion_tareas import Bienvenida, Confirmar, Estadisticas, FormularioTarea, GestorTareas  # noqa: E402
+from gestion_tareas import (Bienvenida, CambiarNombre, Confirmar, Estadisticas, FormularioTarea,  # noqa: E402
+                            GestorTareas, PresentacionMimi)
 
 
 async def escribir(pilot, texto):
@@ -25,6 +26,15 @@ async def escribir(pilot, texto):
 
 def leer(archivo):
     return json.loads(archivo.read_text(encoding="utf-8"))
+
+
+async def cerrar_inicio(pilot):
+    """Cierra la bienvenida y, si aparece, salta la presentación de Mimi (Esc)."""
+    await pilot.press("enter")
+    await pilot.pause()
+    if isinstance(pilot.app.screen, PresentacionMimi):
+        await pilot.press("escape")
+        await pilot.pause()
 
 
 async def probar_todo(archivo):
@@ -39,6 +49,24 @@ async def probar_todo(archivo):
         await pilot.press("enter")
         await pilot.pause()
         assert not isinstance(app.screen, Bienvenida)
+
+        # ---- 0b. Presentación de Mimi (instalación nueva: Nv. 1): 5 pasos y el nombre al final ----
+        assert isinstance(app.screen, PresentacionMimi) and app.screen.nivel == 1
+        await pilot.press("a")
+        assert isinstance(app.screen, PresentacionMimi) and app.screen.paso == 0   # la "a" no se escribe
+        await pilot.press("right", "right", "left", "enter", "enter")
+        assert app.screen.paso == 3
+        await pilot.press("enter")
+        await pilot.pause()
+        assert app.screen.paso == 4 and app.screen.focused.id == "p-nombre"
+        await escribir(pilot, "Luna")                    # el nombre viene seleccionado: se reemplaza
+        await pilot.press("enter")
+        await pilot.pause()
+        assert not isinstance(app.screen, PresentacionMimi)
+        mimi = leer(archivo)["mascota"]
+        assert mimi["nombre"] == "Luna" and mimi["presentada"] and mimi["nivel"] == 1, mimi
+        assert mimi["racha"] == 1 and mimi["xp"] == 15                # primer día de racha
+        assert app.theme == "mimi"
         tabla = app.query_one(DataTable)
         assert app.focused is tabla
         assert tabla.row_count == 0
@@ -66,6 +94,7 @@ async def probar_todo(archivo):
         await pilot.pause()
         assert tabla.row_count == 2
         assert [t["nombre"] for t in leer(archivo)["tareas"]] == ["Estudiar Python", "Comprar pan"]
+        assert leer(archivo)["mascota"]["xp"] == 35                    # +10 por cada una
 
         # ---- 3. Completar con "c" y desmarcar con Enter ----
         await pilot.press("up")                         # fila 1: Estudiar Python
@@ -74,6 +103,8 @@ async def probar_todo(archivo):
         await pilot.press("enter")
         assert leer(archivo)["tareas"][0]["estado"] == "Pendiente"
         await pilot.press("c")
+        assert leer(archivo)["mascota"]["xp"] == 75                    # +40 una sola vez, aunque se desmarque
+        assert leer(archivo)["mascota"]["completadas"] == 1
 
         # ---- 4. Editar con "e" ----
         await pilot.press("e")
@@ -132,9 +163,27 @@ async def probar_todo(archivo):
         await pilot.click(offset=(2, 2))
         await pilot.pause()
         assert not isinstance(app.screen, Bienvenida)
+        assert not isinstance(app.screen, PresentacionMimi)       # la presentación es una sola vez
         assert app.query_one(DataTable).row_count == 1
         assert app.tareas[0]["estado"] == "Completada"
         assert app.theme == tema_elegido
+        assert app.mimi["nombre"] == "Luna" and app.mimi["xp"] == 75     # el mismo día no suma racha
+
+        # Panel de Mimi (tecla m) y cambio de nombre
+        await pilot.press("m")
+        await pilot.pause()
+        assert app.query_one("#panel-mimi").has_class("abierto")
+        assert "Luna" in str(app.query_one("#panel-titulo").render())
+        await pilot.click("#renombrar")
+        await pilot.pause()
+        assert isinstance(app.screen, CambiarNombre)
+        await escribir(pilot, "Michi")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert leer(archivo)["mascota"]["nombre"] == "Michi"
+        await pilot.press("m")
+        await pilot.pause()
+        assert not app.query_one("#panel-mimi").has_class("abierto")
         # el ID 2 se eliminó, pero no se reutiliza
         await pilot.press("a")
         await escribir(pilot, "Nueva")
@@ -226,6 +275,14 @@ async def probar_vencimientos(archivo):
         tabla = app.query_one(DataTable)
         await pilot.press("enter")                      # cerrar bienvenida
         await pilot.pause()
+        # Archivo de una versión anterior: Mimi llega en el Nv. 2, con presentación y su tema
+        assert isinstance(app.screen, PresentacionMimi) and app.screen.nivel == 2
+        assert app.theme == "mimi"
+        await pilot.press("escape")
+        await pilot.pause()
+        # Lo de antes no da ni quita XP: solo la racha del día
+        assert app.mimi["nivel"] == 2 and app.mimi["xp"] == 15, app.mimi
+        assert not any("está triste" in a for a in avisos)
 
         # Resumen al abrir
         assert any("1 tarea vencida y 2 tareas por vencer" in a for a in avisos), avisos
@@ -237,7 +294,7 @@ async def probar_vencimientos(archivo):
         # Columna "Aviso" (ícono aparte) y columna "Fecha límite" con formato "05 dic 2026"
         aviso = lambda fila: str(tabla.get_cell_at((fila, 4)))  # noqa: E731
         celda = lambda fila: str(tabla.get_cell_at((fila, 5)))  # noqa: E731
-        assert [aviso(f).strip() for f in range(6)] == ["VENCIDA", "POR VENCER", "POR VENCER", "·", "", ""]
+        assert [aviso(f).strip() for f in range(6)] == ["VENCIDA", "POR VENCER", "POR VENCER", "·", "—", "—"]
         assert len(aviso(0)) == len(aviso(1))           # etiquetas del mismo ancho
         assert celda(0) == "29 nov 2026 11:00"
         assert celda(2) == "29 nov 2026 18:00"
@@ -254,7 +311,13 @@ async def probar_vencimientos(archivo):
         reloj[0] = datetime(2026, 11, 29, 12, 2)
         app.revisar_vencimientos()
         assert pitidos == [1] and any("'Reunion' acaba de vencer" in a for a in avisos)
+        assert any("está triste: -10 XP por 1 tarea vencida" in a for a in avisos) and app.mimi["xp"] == 5
         assert tabla.cursor_row == 0                    # la selección no salta
+        assert app.query_one("#abajo").current == "tarjeta-mimi"   # redibujar no muestra el detalle
+        await pilot.press("down")
+        await pilot.pause()
+        assert app.query_one("#abajo").current == "detalle"        # moverse sí
+        await pilot.press("up")
         assert aviso(1).strip() == "VENCIDA"
         app.revisar_vencimientos()                      # sin cambios: no vuelve a sonar
         assert pitidos == [1]
@@ -352,8 +415,7 @@ async def probar_recordatorios(archivo):
 
     app = nueva_app()
     async with app.run_test(size=(110, 40)) as pilot:
-        await pilot.press("enter")                      # cerrar bienvenida
-        await pilot.pause()
+        await cerrar_inicio(pilot)                      # bienvenida y presentación de Mimi
         # Recordatorio perdido (app cerrada) aparece al abrir, solo uno, con pitido
         assert isinstance(app.screen, VentanaRecordatorio) and app.screen.tarea["nombre"] == "Informe"
         assert app.screen.motivo == "1dia" and pitidos == [1]
@@ -386,6 +448,7 @@ async def probar_recordatorios(archivo):
         await pilot.click("#completar")
         await pilot.pause()
         assert leer(archivo)["tareas"][0]["estado"] == "Completada"
+        assert leer(archivo)["mascota"]["completadas"] == 1           # completar desde el aviso también cuenta
         assert len(pitidos) == 3
 
         # Formulario: casillas por defecto según haya hora o no
@@ -431,8 +494,7 @@ async def probar_recordatorios(archivo):
     pitidos.clear()
     app = nueva_app()
     async with app.run_test(size=(110, 40)) as pilot:
-        await pilot.press("enter")
-        await pilot.pause()
+        await cerrar_inicio(pilot)
         assert not isinstance(app.screen, VentanaRecordatorio) and pitidos == []
 
 
@@ -551,8 +613,7 @@ async def probar_app_y_vigilante(carpeta):
     app.notify = lambda *a, **k: None
     async with app.run_test() as pilot:
         assert v.app_abierta(carpeta)                               # la app avisó que está abierta
-        await pilot.press("enter")
-        await pilot.pause()
+        await cerrar_inicio(pilot)
         assert "vencio" in leer(archivo)["tareas"][0]["avisados"]
         assert "Avisos con la app cerrada: activados" in str(app.query_one("#estado-avisos").render())
     v.marcar_app_cerrada(carpeta)
@@ -606,6 +667,9 @@ async def probar_aviso_actualizacion(carpeta):
             assert not any("9.9.9" in a for a in avisos)   # con la bienvenida abierta, todavía no avisa
             await pilot.press("enter")
             await pilot.pause()
+            assert not any("9.9.9" in a for a in avisos)   # ni durante la presentación de Mimi
+            await pilot.press("escape")
+            await pilot.pause()
             assert any("Hay una versión nueva: 9.9.9" in a for a in avisos), avisos
             linea = app.query_one("#actualizacion")
             assert linea.display and "Versión 9.9.9 disponible" in str(linea.render())
@@ -630,6 +694,97 @@ async def probar_aviso_actualizacion(carpeta):
             assert not any("versión nueva" in a for a in avisos)
     finally:
         actualizaciones.copiar_al_portapapeles = original
+
+
+def probar_mascota(carpeta):
+    """Reglas de Mimi (XP, niveles, racha, vencidas) y sus dibujos, sin interfaz."""
+    from datetime import date, datetime, timedelta
+    import datos
+    import mascota as m
+    import vigilante as v
+
+    # Dibujos: cada fila se puede centrar exacto y todas las apariencias miden lo mismo
+    for desde, _, _, filas in m.APARIENCIAS:
+        for fila in filas:
+            fila = fila if len(fila) == m.ANCHO else fila.rstrip()
+            assert len(fila) == m.ANCHO or len(fila) % 2 == 1, f"fila de largo par: {fila!r}"
+        for animo in ("feliz", "parpadeo", "susto", "triste"):
+            lineas = m.dibujar(desde, animo).plain.split("\n")
+            assert len(lineas) == m.ALTO and max(len(l) for l in lineas) <= m.ANCHO + (2 if desde == 50 else 0)
+    assert [a[0] for a in m.GRANDES] == [1, 10, 20, 30, 40, 50]
+
+    # Subir de nivel: varias veces de una, con transformación y accesorio
+    mimi = m.nueva()
+    assert m.xp_para_subir(1) == 100 and m.xp_para_subir(2) == 105
+    mensaje, subio = m.ganar(mimi, 40, "Hecho.")
+    assert (mensaje, subio, mimi["nivel"], mimi["xp"]) == ("Hecho. +40 XP", False, 1, 40)
+    mimi.update(nivel=4, xp=0)
+    mensaje, subio = m.ganar(mimi, 115 + 120, "Mucho.")
+    assert subio and mimi["nivel"] == 6 and mimi["xp"] == 0, mimi
+    assert "ganó un accesorio: gatito con lazo" in mensaje and mensaje.endswith("¡Nv. 6!")
+    mimi.update(nivel=9, xp=135)
+    assert "¡se transformó en gato aprendiz!" in m.ganar(mimi, 5, "x")[0]
+    mimi.update(nivel=49, xp=0)
+    m.ganar(mimi, 10_000, "x")
+    assert mimi["nivel"] == m.NIVEL_MAXIMO and mimi["xp"] == 0
+
+    # Nunca baja de nivel
+    mimi.update(nivel=3, xp=5)
+    m.perder(mimi, 10)
+    assert mimi["nivel"] == 3 and mimi["xp"] == 0
+
+    # Agregar: XP solo las 5 primeras del día
+    mimi = m.nueva()
+    hoy = date(2026, 12, 4)
+    assert [m.xp_agregar(mimi, hoy) for _ in range(6)] == [10, 10, 10, 10, 10, 0]
+    assert m.xp_agregar(mimi, date(2026, 12, 5)) == 10 and mimi["agregadas"] == 7
+
+    # Completar: una sola vez por tarea; +20 si fue a tiempo (solo con fecha límite)
+    ahora = datetime(2026, 12, 4, 12, 0)
+    tarea = lambda vence: {"estado": "Pendiente", "vence": vence, "mimi": []}  # noqa: E731
+    a_tiempo, tarde, sin_fecha = tarea("2026-12-04T18:00"), tarea("2026-12-04T10:00"), tarea(None)
+    assert m.xp_completar(mimi, a_tiempo, ahora) == 60 and m.xp_completar(mimi, a_tiempo, ahora) == 0
+    assert m.xp_completar(mimi, tarde, ahora) == 40 and m.xp_completar(mimi, sin_fecha, ahora) == 40
+
+    # Vencidas: -10 una sola vez por tarea; las completadas no cuentan
+    mimi.update(nivel=2, xp=50)
+    tareas = [tarea("2026-12-04T10:00"), tarea("2026-12-04T11:00"), tarea("2026-12-05"),
+              {**tarea("2026-12-01"), "estado": "Completada"}]
+    assert m.castigar_vencidas(mimi, tareas, ahora) == 2 and mimi["xp"] == 30
+    assert m.castigar_vencidas(mimi, tareas, ahora) == 0 and mimi["xp"] == 30
+
+    # Al llegar Mimi, lo de antes queda marcado (no da ni quita XP)
+    viejas = [tarea("2026-12-01"), {**tarea(None), "estado": "Completada"}, tarea(None)]
+    m.migrar(viejas, ahora)
+    assert [t["mimi"] for t in viejas] == [["vencida"], ["completada"], []]
+
+    # Racha: +1 por día seguido; si falta un día se perdona 1 vez por semana; si no, vuelve a empezar
+    mimi = m.nueva()
+    dia = lambda n: date(2026, 11, 30) + timedelta(days=n)  # noqa: E731  (30/11/2026 es lunes)
+    assert m.visitar(mimi, dia(0)) == "Racha de 1 día." and m.visitar(mimi, dia(0)) == ""
+    assert m.visitar(mimi, dia(1)) == "Racha de 2 días."
+    assert "te perdoné" in m.visitar(mimi, dia(3)) and mimi["racha"] == 3        # faltó un día
+    assert m.visitar(mimi, dia(5)) == "Racha de 1 día."                          # otra vez: ya usó el perdón
+    assert "te perdoné" in m.visitar(mimi, dia(7)) and mimi["racha"] == 2        # otra semana: otro perdón
+    assert m.visitar(mimi, dia(4)) == "" and mimi["racha"] == 2                  # reloj atrasado: no cambia
+    assert m.visitar(mimi, dia(13)) == "Racha de 1 día."                         # faltó 3 días
+
+    # Archivo editado a mano o dañado: valores sanos
+    sano = m.normalizar({"nombre": "  ", "nivel": 99, "xp": "mucho", "racha": -3, "presentada": 1})
+    assert (sano["nombre"], sano["nivel"], sano["xp"], sano["racha"], sano["presentada"]) == ("Mimi", 50, 0, 0, False)
+    assert m.normalizar(None) == m.nueva()
+
+    # Se guarda en el archivo, y el vigilante lo conserva al anotar sus avisos
+    archivo = carpeta / "tareas.json"
+    mimi = {**m.nueva(7), "nombre": "Luna"}
+    datos.guardar({"tareas": [{"id": 1, "nombre": "Luz", "descripcion": "x", "estado": "Pendiente",
+                               "prioridad": "Alta", "vence": "2026-12-04T10:00"}], "ultimo_id": 1, "tema": None,
+                   "avisos_segundo_plano": True, "mascota": mimi}, archivo)
+    info, _ = datos.cargar(archivo)
+    assert info["mascota"] == mimi and info["tareas"][0]["mimi"] == []
+    v.revisar_una_vez(archivo, ahora, notificar=lambda t, msj: None)
+    assert leer(archivo)["mascota"] == mimi
+    assert datos.cargar(carpeta / "no-existe.json")[0]["mascota"] is None
 
 
 def probar_version():
@@ -657,5 +812,7 @@ if __name__ == "__main__":
         probar_logica_actualizaciones(Path(tmp))
     with tempfile.TemporaryDirectory() as tmp:
         asyncio.run(probar_aviso_actualizacion(Path(tmp)))
+    with tempfile.TemporaryDirectory() as tmp:
+        probar_mascota(Path(tmp))
     probar_version()
     print("TODAS LAS PRUEBAS PASARON")
