@@ -65,17 +65,30 @@ jobs:
       - name: Instalar, revisar y desinstalar (Windows)
         if: runner.os == 'Windows'
         shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $env:GESTION_TAREAS_ORIGEN = "$PWD\paquete"
-          Get-Content install.ps1 -Raw | Invoke-Expression
           $dir = "$env:LOCALAPPDATA\Programs\gestion-tareas"
+          # Instalar como lo hará una persona: abriendo el .exe descargado (aquí sin esperar Enter)
+          & ".\paquete\$env:APP" --instalar
+          if ($LASTEXITCODE -ne 0) { throw 'El instalador (.exe) falló' }
           & "$dir\gestion-tareas.exe" --version
           Start-Sleep -Seconds 3
           $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').GestionTareasAvisos
           if (-not $run) { throw 'No se registró el arranque automático' }
           if (-not (Get-Process gestion-tareas-avisos -ErrorAction SilentlyContinue)) { throw 'El vigilante no está corriendo' }
           if (-not (Get-ChildItem ([Environment]::GetFolderPath('Programs')) -Filter 'Gesti*n de Tareas.lnk')) { throw 'Falta el acceso en el menú Inicio' }
-          # Actualizar encima (con el vigilante corriendo) también tiene que funcionar
+          if (-not (((Get-ItemProperty 'HKCU:\Environment').Path -split ';') -contains $dir)) { throw 'No se agregó a la terminal (PATH)' }
+          # Actualizar de verdad (lo que hace la tecla u), descargando de GitHub la última versión publicada
+          $ultima = (Invoke-RestMethod "https://api.github.com/repos/$env:GITHUB_REPOSITORY/releases/latest" -Headers @{ Authorization = "Bearer $env:GH_TOKEN" }).tag_name.TrimStart('v')
+          & "$dir\gestion-tareas.exe" --actualizar-a $ultima
+          if ($LASTEXITCODE -ne 0) { throw 'La actualización falló' }
+          $v = & "$dir\gestion-tareas.exe" --version
+          if ($v -ne "gestion-tareas $ultima") { throw "Versión inesperada tras actualizar: $v" }
+          Start-Sleep -Seconds 3
+          if (-not (Get-Process gestion-tareas-avisos -ErrorAction SilentlyContinue)) { throw 'El vigilante no volvió a arrancar tras actualizar' }
+          # Instalar encima con install.ps1 (lo que verán en la tecla u quienes tienen la v2.4.0) también funciona
           Get-Content install.ps1 -Raw | Invoke-Expression
           Start-Sleep -Seconds 3
           if (-not (Get-Process gestion-tareas-avisos -ErrorAction SilentlyContinue)) { throw 'El vigilante no volvió a arrancar' }
@@ -88,11 +101,18 @@ jobs:
           Write-Host 'Instalar / vigilante / desinstalar: OK'
       - name: Instalar, revisar y desinstalar (Mac/Linux)
         if: runner.os != 'Windows'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           GESTION_TAREAS_ORIGEN="$PWD/paquete" sh install.sh
           ~/.local/bin/gestion-tareas --version
           sleep 3
-          GESTION_TAREAS_ORIGEN="$PWD/paquete" sh install.sh   # actualizar encima
+          # Actualizar de verdad (lo que hace la tecla u), descargando de GitHub la última versión publicada
+          ultima=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/latest" \
+            | python -c "import json, sys; print(json.load(sys.stdin)['tag_name'].lstrip('v'))")
+          ~/.local/bin/gestion-tareas --actualizar-a "$ultima"
+          ~/.local/bin/gestion-tareas --version | grep -qxF "gestion-tareas $ultima" || { echo "No quedó la versión $ultima"; exit 1; }
+          GESTION_TAREAS_ORIGEN="$PWD/paquete" sh install.sh   # instalar encima con el comando de siempre
           sleep 3
           if [ "$RUNNER_OS" = macOS ]; then
             test -f ~/Library/LaunchAgents/com.gestiontareas.avisos.plist || { echo "Falta el arranque automático"; exit 1; }
@@ -152,12 +172,25 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/install.sh | sh
           ~/.local/bin/gestion-tareas --version | grep -qxF "gestion-tareas ${GITHUB_REF_NAME#v}"
           test -x ~/.local/bin/gestion-tareas-avisos
-      # El mismo comando del README, pegado en cmd y en PowerShell
-      - name: Instalar desde cmd (comando del README)
+      # Como dice el README: descargar el .exe de la versión publicada y abrirlo (aquí sin esperar Enter)
+      - name: Instalar con el .exe descargado (README) y comprobar la versión
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $descargas = Join-Path $env:RUNNER_TEMP 'descargas'
+          New-Item -ItemType Directory -Force $descargas | Out-Null
+          Invoke-WebRequest -UseBasicParsing "https://github.com/${{ github.repository }}/releases/latest/download/gestion-tareas-windows-x64.exe" -OutFile "$descargas\gestion-tareas-windows-x64.exe"
+          & "$descargas\gestion-tareas-windows-x64.exe" --instalar
+          if ($LASTEXITCODE -ne 0) { throw "El instalador (.exe) falló" }
+          $v = & "$env:LOCALAPPDATA\Programs\gestion-tareas\gestion-tareas.exe" --version
+          if ($v -ne "gestion-tareas $($env:GITHUB_REF_NAME.TrimStart('v'))") { throw "Versión inesperada: $v" }
+          if (-not (Test-Path "$env:LOCALAPPDATA\Programs\gestion-tareas\gestion-tareas-avisos.exe")) { throw "Falta el vigilante" }
+      # El comando anterior (install.ps1) sigue funcionando para quienes lo tengan en la tecla u de la v2.4.0
+      - name: Instalar desde cmd (comando anterior)
         if: runner.os == 'Windows'
         shell: cmd
         run: powershell -NoProfile -c "irm https://raw.githubusercontent.com/${{ github.repository }}/main/install.ps1 | iex"
-      - name: Instalar desde PowerShell (comando del README) y comprobar la versión
+      - name: Instalar desde PowerShell (comando anterior) y comprobar la versión
         if: runner.os == 'Windows'
         shell: powershell
         run: |

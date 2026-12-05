@@ -4,19 +4,19 @@ Aplicación de terminal para gestionar tareas personales: agregar, editar, compl
 
 **Autor:** Gerardo Huarniz Vargas
 
-## Instalación (un solo comando)
+## Instalación
 
-No necesitas instalar Python ni nada más. Copia el comando de tu sistema, pégalo en la terminal y presiona Enter.
+No necesitas instalar Python ni nada más.
 
 ### Windows
 
-Abre la **terminal** (tecla Windows → escribe `cmd` o `PowerShell` → Enter) y pega:
+1. Descarga el programa: **[gestion-tareas-windows-x64.exe](https://github.com/gerardexe/gestion-tareas/releases/latest/download/gestion-tareas-windows-x64.exe)**
+2. Ábrelo (doble clic en el archivo descargado). Se instala solo: crea el acceso en el menú Inicio, el comando `gestion-tareas` para la terminal y activa los avisos. Al terminar, presiona Enter y se abre la app.
+3. Después puedes borrar el archivo descargado.
 
-```
-powershell -NoProfile -c "irm https://raw.githubusercontent.com/gerardexe/gestion-tareas/main/install.ps1 | iex"
-```
-
-Funciona tanto en el Símbolo del sistema (cmd) como en PowerShell. Al terminar, cierra la terminal y abre una nueva.
+Como el programa es nuevo y no tiene firma digital (cuesta dinero al año), es posible que veas uno de estos avisos. Son normales para programas poco conocidos:
+- **El navegador** dice que el archivo "no se descarga con frecuencia": elige **Conservar**.
+- **Windows** muestra "Windows protegió su PC": haz clic en **Más información → Ejecutar de todas formas**.
 
 ### Mac y Linux
 
@@ -26,7 +26,13 @@ Abre la **Terminal** y pega:
 curl -fsSL https://raw.githubusercontent.com/gerardexe/gestion-tareas/main/install.sh | sh
 ```
 
-Para **actualizar** a la última versión, vuelve a ejecutar el mismo comando (con la app cerrada). Tus tareas no se pierden. Desde la versión 2.3.0, la app revisa una vez al día si hay una versión nueva y te avisa; con la tecla `u` ves y copias el comando para actualizar. (La consulta a GitHub es anónima: solo pide el número de la última versión.)
+### Actualizar
+
+La app revisa una vez al día si hay una versión nueva y te avisa. Presiona la tecla `u` y luego **Actualizar ahora**: se descarga e instala sola. Al terminar, cierra la app y ábrela de nuevo. Tus tareas y Mimi no se pierden. (La consulta a GitHub es anónima: solo pide el número de la última versión.)
+
+También puedes actualizar repitiendo la instalación: en Windows, descarga y abre el `.exe` de nuevo; en Mac y Linux, vuelve a pegar el comando.
+
+> **Si tienes la versión 2.4.0 o anterior en Windows:** esa versión muestra en la tecla `u` un comando de PowerShell que Windows Defender puede bloquear (lo confunde con un ataque). Por esta única vez, actualiza descargando y abriendo el `.exe` como en la instalación; desde la 2.5.0 la app se actualiza sola.
 
 ## Uso
 
@@ -52,7 +58,7 @@ En Windows también puedes abrirla desde el **menú Inicio** ("Gestión de Tarea
 | `t` | Cambiar el tema de color (Mimi, oscuro y claro) |
 | `m` | Abrir / cerrar el panel de Mimi |
 | `v` | Activar / desactivar los avisos con la app cerrada |
-| `u` | Ver cómo actualizar (solo aparece si hay una versión nueva) |
+| `u` | Actualizar a la versión nueva (solo aparece si hay una) |
 | `q` | Salir |
 
 ### Fechas límite y avisos
@@ -144,6 +150,6 @@ python gestion_tareas.py        # ejecutar la app
 python tests/test_app.py        # pruebas automáticas (no tocan tus tareas reales)
 ```
 
-- `gestion_tareas.py`: la interfaz (Textual). `datos.py`: la memoria (JSON). `fechas.py`: fechas límite y recordatorios. `mascota.py`: Mimi (dibujos y reglas de XP). `vigilante.py` y `avisos.py`: el vigilante de avisos con la app cerrada.
+- `gestion_tareas.py`: la interfaz (Textual). `datos.py`: la memoria (JSON). `fechas.py`: fechas límite y recordatorios. `mascota.py`: Mimi (dibujos y reglas de XP). `vigilante.py` y `avisos.py`: el vigilante de avisos con la app cerrada. `instalador.py`: instalar desde el `.exe` (Windows) y actualizar con la tecla `u`.
 - Publicar una versión nueva: actualiza `VERSION` en `gestion_tareas.py`, haz commit y luego `git tag vX.Y.Z && git push origin vX.Y.Z`. GitHub Actions prueba todo, compila la app y el vigilante para Windows, Mac y Linux, prueba instalar y desinstalar, y lo publica en *Releases*. Si `VERSION` no coincide con la etiqueta, la publicación se detiene.
 - Probar en GitHub **sin publicar**: sube una rama que empiece con `prueba-` (por ejemplo `git push origin HEAD:prueba-avisos`).

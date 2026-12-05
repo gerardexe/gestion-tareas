@@ -320,7 +320,7 @@ def _lanzar(ruta):
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def _detener():
+def detener():
     if pedir_detener() and not MAC:
         return
     if WINDOWS:  # no respondió (versión vieja o colgado): a la fuerza
@@ -343,5 +343,5 @@ def configurar(activar):
             _lanzar(ruta)
         return "Avisos con la app cerrada: activados."
     _quitar_inicio()
-    _detener()
+    detener()
     return "Avisos con la app cerrada: desactivados."

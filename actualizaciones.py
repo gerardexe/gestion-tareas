@@ -7,19 +7,11 @@
 # ============================================================
 
 import json
-import subprocess
-import sys
 import urllib.request
 from datetime import date
 
 URL_ULTIMA = "https://api.github.com/repos/gerardexe/gestion-tareas/releases/latest"
 CACHE = "actualizacion.json"   # recuerda la última consulta hasta el día siguiente
-
-if sys.platform == "win32":
-    COMANDO = ('powershell -NoProfile -c "irm https://raw.githubusercontent.com/'
-               'gerardexe/gestion-tareas/main/install.ps1 | iex"')
-else:
-    COMANDO = "curl -fsSL https://raw.githubusercontent.com/gerardexe/gestion-tareas/main/install.sh | sh"
 
 
 def _numero(version):
@@ -61,15 +53,3 @@ def version_nueva(actual, carpeta, hoy=None, consultar=consultar_github):
         return ultima if _numero(ultima) > _numero(actual) else None
     except ValueError:
         return None
-
-
-def copiar_al_portapapeles(texto):
-    """Copia con la herramienta del sistema (Windows: clip, Mac: pbcopy). Devuelve True si funcionó."""
-    orden = ["clip"] if sys.platform == "win32" else ["pbcopy"] if sys.platform == "darwin" else None
-    if orden is None:
-        return False
-    try:
-        return subprocess.run(orden, input=texto.encode(), timeout=5,
-                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        return False

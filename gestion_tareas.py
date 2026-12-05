@@ -14,6 +14,7 @@
 
 import sys
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from rich.text import Text
 from textual.app import App, ComposeResult
@@ -28,10 +29,11 @@ from textual.widgets import (Button, Checkbox, ContentSwitcher, DataTable, Foote
 import datos
 import fechas
 import actualizaciones
+import instalador
 import mascota
 import vigilante
 
-VERSION = "2.4.0"
+VERSION = "2.5.0"
 
 COLOR = {"Alta": "bold red", "Media": "yellow", "Baja": "green"}
 ICONO = {"Alta": "🔴", "Media": "🟡", "Baja": "🟢"}
@@ -257,37 +259,61 @@ class VentanaRecordatorio(ModalScreen):
 
 
 class VentanaActualizacion(ModalScreen):
-    """Cómo actualizar a la versión nueva, con un botón para copiar el comando."""
+    """Actualizar a la versión nueva con un botón: la app se descarga e instala sola."""
 
     BINDINGS = [("escape", "cerrar", "Cerrar")]
 
     def __init__(self, nueva):
         super().__init__()
         self.nueva = nueva
+        self.actualizando = False
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialogo", id="actualizacion-dialogo"):
             yield Label(f"⬆️  Hay una versión nueva: {self.nueva} (tienes la {VERSION})", classes="titulo")
-            yield Label("Para actualizar, cierra la app (tecla q) y pega en la terminal:")
-            yield Static(actualizaciones.COMANDO, id="comando")
-            yield Label("Tus tareas no se pierden al actualizar.", classes="nota")
+            yield Label("Se descarga e instala sola, sin comandos. Tus tareas y Mimi no se tocan.")
+            yield Label(id="estado-actualizar", classes="nota")
             with Horizontal(classes="botones"):
-                yield Button("Copiar comando", variant="success", id="copiar")
+                yield Button("Actualizar ahora", variant="success", id="actualizar-ahora")
                 yield Button("Cerrar", variant="primary", id="cerrar")
 
     def on_mount(self) -> None:
-        self.query_one("#copiar", Button).focus()
+        self.query_one("#actualizar-ahora", Button).focus()
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
-        if event.button.id == "copiar":
-            # Dos vías: la del sistema (clip / pbcopy) y la de la terminal (Windows Terminal, iTerm, etc.)
-            actualizaciones.copiar_al_portapapeles(actualizaciones.COMANDO)
-            self.app.copy_to_clipboard(actualizaciones.COMANDO)
-            self.notify("Comando copiado. Cierra la app y pégalo en la terminal.")
-        self.dismiss()
+        if event.button.id == "cerrar":
+            self.action_cerrar()
+            return
+        self.actualizando = True
+        event.button.disabled = True
+        self.query_one("#estado-actualizar", Label).update(
+            f"Descargando la versión {self.nueva}… (puede tardar un minuto)")
+        # En un hilo aparte: la app no se congela mientras descarga
+        self.run_worker(self.actualizar, thread=True, exit_on_error=False)
+
+    def actualizar(self) -> None:
+        try:
+            self.app.actualizar_programa(self.nueva)
+        except Exception as error:   # cualquier falla se muestra: la ventana nunca queda trabada
+            self.app.call_from_thread(self.terminar, False, f"No se pudo actualizar: {error}. "
+                                                         "Todo quedó como estaba; puedes intentarlo de nuevo.")
+        else:
+            self.app.call_from_thread(self.terminar, True, f"✔ Listo. Cierra la app (tecla q) y ábrela de nuevo "
+                                                        f"para usar la versión {self.nueva}.")
+
+    def terminar(self, funciono, mensaje) -> None:
+        self.actualizando = False
+        self.query_one("#estado-actualizar", Label).update(mensaje)
+        boton = self.query_one("#actualizar-ahora", Button)
+        boton.disabled = funciono
+        boton.display = not funciono
+        self.query_one("#cerrar", Button).focus()
+        if funciono:
+            self.app.actualizacion_instalada(self.nueva)
 
     def action_cerrar(self) -> None:
-        self.dismiss()
+        if not self.actualizando:   # a mitad de la descarga no se cierra: así se ve cómo termina
+            self.dismiss()
 
 
 class Confirmar(ModalScreen):
@@ -586,7 +612,6 @@ class GestorTareas(App):
     Toast.-information .toast--title { color: $success; }
 
     #actualizacion-dialogo { width: 96; }
-    #comando { background: $boost; padding: 0 1; margin: 1 0; }
     .fecha-hora { height: auto; }
     .fecha-hora MaskedInput { width: 1fr; }
     #fecha { margin-right: 1; }
@@ -662,6 +687,7 @@ class GestorTareas(App):
         self.mostrando_recordatorio = False
         # Aviso de versión nueva: solo en la versión instalada (desde el código o en las pruebas, no consulta)
         self.buscar_version = actualizaciones.version_nueva if getattr(sys, "frozen", False) else None
+        self.actualizar_programa = instalador.actualizar   # las pruebas lo reemplazan (no descargan nada)
         self.version_disponible = None
         self.inicio_terminado = False   # bienvenida (y presentación de Mimi) cerradas
         self.fila_marcada = None        # fila con la barrita de color a la izquierda
@@ -761,19 +787,26 @@ class GestorTareas(App):
     def mostrar_actualizacion(self, nueva) -> None:
         self.version_disponible = nueva
         linea = self.query_one("#actualizacion", Label)
-        linea.update(f"⬆️  Versión {nueva} disponible (tienes la {VERSION}): tecla u para ver cómo actualizar")
+        linea.update(f"⬆️  Versión {nueva} disponible (tienes la {VERSION}): tecla u para actualizar")
         linea.display = True
         self.refresh_bindings()
         if self.inicio_terminado:   # si la bienvenida sigue abierta, se avisa al cerrarla
             self.avisar_actualizacion()
 
     def avisar_actualizacion(self) -> None:
-        self.notify(f"Hay una versión nueva: {self.version_disponible}. Presiona u para ver cómo actualizar.",
+        self.notify(f"Hay una versión nueva: {self.version_disponible}. Presiona u para actualizar.",
                     title="⬆️ Actualización disponible", timeout=12)
 
     def action_actualizar(self) -> None:
         if self.version_disponible:
             self.push_screen(VentanaActualizacion(self.version_disponible))
+
+    def actualizacion_instalada(self, nueva) -> None:
+        """Ya se instaló: la tecla u desaparece y la línea de abajo recuerda volver a abrir la app."""
+        self.version_disponible = None
+        self.refresh_bindings()
+        self.query_one("#actualizacion", Label).update(
+            f"✔ Versión {nueva} instalada: cierra la app (tecla q) y ábrela de nuevo para usarla")
 
     # ---------- Guardar ----------
     def guardar(self) -> None:
@@ -1297,6 +1330,18 @@ def main():
     if "--quitar-avisos" in sys.argv:       # desinstalar: quita el arranque automático y lo detiene
         print(vigilante.configurar(False))
         return
+    if "--actualizar-a" in sys.argv:        # pruebas en GitHub: actualizar sin abrir la app
+        version = sys.argv[sys.argv.index("--actualizar-a") + 1]
+        try:
+            print(instalador.actualizar(version))
+        except instalador.ErrorActualizacion as error:
+            sys.exit(f"No se pudo actualizar: {error}")
+        return
+    # Windows: el .exe descargado y abierto desde fuera de su carpeta se instala solo
+    if instalador.WINDOWS and ("--instalar" in sys.argv or instalador.debe_instalarse()):
+        sys.exit(instalador.instalar_windows(VERSION, interactivo="--instalar" not in sys.argv))
+    if getattr(sys, "frozen", False):
+        instalador.limpiar_viejos(Path(sys.executable).resolve().parent)   # restos de la última actualización
     try:
         GestorTareas().run()
     finally:

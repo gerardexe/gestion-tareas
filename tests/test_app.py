@@ -649,51 +649,133 @@ def probar_logica_actualizaciones(carpeta):
 
 
 async def probar_aviso_actualizacion(carpeta):
-    """Notificación al cerrar la bienvenida, línea fija abajo y tecla u con el botón Copiar."""
-    import actualizaciones
+    """Notificación al cerrar la bienvenida, línea fija abajo y tecla u con "Actualizar ahora"
+    (con un actualizador falso: no descarga ni reemplaza nada)."""
+    import instalador
     from gestion_tareas import VentanaActualizacion
 
-    avisos, copiados = [], []
-    original = actualizaciones.copiar_al_portapapeles
-    actualizaciones.copiar_al_portapapeles = lambda texto: copiados.append(texto) or True  # no toca tu portapapeles
-    try:
-        # Con versión nueva
-        app = GestorTareas(carpeta / "tareas.json")
-        app.buscar_version = lambda actual, carpeta_: "9.9.9"
-        app.notify = lambda mensaje, **_: avisos.append(mensaje)
-        app.copy_to_clipboard = lambda texto: None
-        async with app.run_test(size=(110, 34)) as pilot:
-            await pilot.pause(0.3)                          # la consulta corre en un hilo aparte
-            assert not any("9.9.9" in a for a in avisos)   # con la bienvenida abierta, todavía no avisa
-            await pilot.press("enter")
-            await pilot.pause()
-            assert not any("9.9.9" in a for a in avisos)   # ni durante la presentación de Mimi
-            await pilot.press("escape")
-            await pilot.pause()
-            assert any("Hay una versión nueva: 9.9.9" in a for a in avisos), avisos
-            linea = app.query_one("#actualizacion")
-            assert linea.display and "Versión 9.9.9 disponible" in str(linea.render())
-            await pilot.press("u")
-            await pilot.pause()
-            assert isinstance(app.screen, VentanaActualizacion)
-            await pilot.click("#copiar")
-            await pilot.pause()
-            assert copiados == [actualizaciones.COMANDO] and not isinstance(app.screen, VentanaActualizacion)
+    avisos, pedidos = [], []
 
-        # Sin versión nueva: no hay línea, ni aviso, y la tecla u no hace nada
-        avisos.clear()
-        app = GestorTareas(carpeta / "tareas.json")
-        app.buscar_version = lambda actual, carpeta_: None
-        app.notify = lambda mensaje, **_: avisos.append(mensaje)
-        async with app.run_test(size=(110, 34)) as pilot:
-            await pilot.pause(0.3)
-            await pilot.press("enter", "u")
-            await pilot.pause()
-            assert not app.query_one("#actualizacion").display
-            assert not isinstance(app.screen, VentanaActualizacion)
-            assert not any("versión nueva" in a for a in avisos)
+    def actualizador_falso(version):
+        pedidos.append(version)
+        if len(pedidos) == 1:
+            raise instalador.ErrorActualizacion("sin internet")   # la primera vez falla
+
+    async def esperar(pilot, condicion):
+        for _ in range(50):                                  # la actualización corre en un hilo aparte
+            await pilot.pause(0.05)
+            if condicion():
+                return
+        raise AssertionError("no terminó a tiempo")
+
+    # Con versión nueva
+    app = GestorTareas(carpeta / "tareas.json")
+    app.buscar_version = lambda actual, carpeta_: "9.9.9"
+    app.actualizar_programa = actualizador_falso
+    app.notify = lambda mensaje, **_: avisos.append(mensaje)
+    async with app.run_test(size=(110, 34)) as pilot:
+        await pilot.pause(0.3)                          # la consulta corre en un hilo aparte
+        assert not any("9.9.9" in a for a in avisos)   # con la bienvenida abierta, todavía no avisa
+        await pilot.press("enter")
+        await pilot.pause()
+        assert not any("9.9.9" in a for a in avisos)   # ni durante la presentación de Mimi
+        await pilot.press("escape")
+        await pilot.pause()
+        assert any("Hay una versión nueva: 9.9.9" in a for a in avisos), avisos
+        linea = app.query_one("#actualizacion")
+        assert linea.display and "Versión 9.9.9 disponible" in str(linea.render())
+        await pilot.press("u")
+        await pilot.pause()
+        assert isinstance(app.screen, VentanaActualizacion)
+        estado = lambda: str(app.screen.query_one("#estado-actualizar").render())  # noqa: E731
+
+        # Falla: lo dice, todo queda igual y se puede reintentar
+        await pilot.click("#actualizar-ahora")
+        await esperar(pilot, lambda: "No se pudo actualizar" in estado())
+        assert "sin internet" in estado() and not app.screen.query_one("#actualizar-ahora").disabled
+        assert app.version_disponible == "9.9.9"
+
+        # Funciona: pide cerrar y volver a abrir; la tecla u desaparece
+        await pilot.click("#actualizar-ahora")
+        await esperar(pilot, lambda: "Listo" in estado())
+        assert pedidos == ["9.9.9", "9.9.9"] and "ábrela de nuevo" in estado()
+        assert not app.screen.query_one("#actualizar-ahora").display
+        assert "Versión 9.9.9 instalada" in str(linea.render()) and app.version_disponible is None
+        await pilot.press("escape")
+        await pilot.pause()
+        assert not isinstance(app.screen, VentanaActualizacion)
+        await pilot.press("u")
+        await pilot.pause()
+        assert not isinstance(app.screen, VentanaActualizacion)
+
+    # Sin versión nueva: no hay línea, ni aviso, y la tecla u no hace nada
+    avisos.clear()
+    app = GestorTareas(carpeta / "tareas.json")
+    app.buscar_version = lambda actual, carpeta_: None
+    app.notify = lambda mensaje, **_: avisos.append(mensaje)
+    async with app.run_test(size=(110, 34)) as pilot:
+        await pilot.pause(0.3)
+        await pilot.press("enter", "u")
+        await pilot.pause()
+        assert not app.query_one("#actualizacion").display
+        assert not isinstance(app.screen, VentanaActualizacion)
+        assert not any("versión nueva" in a for a in avisos)
+
+
+def probar_instalador(carpeta):
+    """Actualizar reemplaza la app y el vigilante solo si lo descargado funciona (sin internet:
+    'descargas' y comprobaciones falsas)."""
+    import instalador as ins
+
+    app, avisos = carpeta / f"gestion-tareas{ins.EXT}", carpeta / f"gestion-tareas-avisos{ins.EXT}"
+    app.write_text("app vieja")
+    avisos.write_text("vigilante viejo")
+    descargas, reactivados = [], []
+    originales = ins.descargar, ins.comprobar, ins.vigilante.detener, ins.reactivar_avisos
+    ins.vigilante.detener = lambda: None
+    ins.reactivar_avisos = lambda ruta: reactivados.append(ruta) or "Avisos con la app cerrada: activados."
+    try:
+        def descargar(url, destino):
+            descargas.append(url)
+            destino.write_text("nuevo " + url.rsplit("/", 1)[1])
+
+        # Lo descargado no funciona: no se reemplaza nada y no quedan restos
+        ins.descargar, ins.comprobar = descargar, lambda ruta, version=None: version is None
+        try:
+            ins.actualizar("9.9.9", carpeta)
+            raise AssertionError("reemplazó con un programa que no funciona")
+        except ins.ErrorActualizacion as error:
+            assert "no funciona" in str(error)
+        assert app.read_text() == "app vieja" and avisos.read_text() == "vigilante viejo"
+        assert not list(carpeta.glob("*nuevo*")) and reactivados == []
+        url = f"https://github.com/gerardexe/gestion-tareas/releases/download/v9.9.9/gestion-tareas-{ins.plataforma()}{ins.EXT}"
+        assert descargas == [url], descargas
+
+        # Sin internet: igual
+        def sin_internet(url, destino):
+            raise OSError("sin conexión")
+        ins.descargar = sin_internet
+        try:
+            ins.actualizar("9.9.9", carpeta)
+            raise AssertionError("no avisó el error de descarga")
+        except ins.ErrorActualizacion as error:
+            assert "no se pudo descargar" in str(error)
+        assert app.read_text() == "app vieja"
+
+        # Todo bien: se reemplazan los dos y se vuelve a encender el vigilante
+        ins.descargar, ins.comprobar = descargar, lambda ruta, version=None: True
+        assert ins.actualizar("9.9.9", carpeta) == "Avisos con la app cerrada: activados."
+        assert app.read_text().startswith("nuevo gestion-tareas-") and "avisos" in avisos.read_text()
+        assert reactivados == [app] and not list(carpeta.glob("*nuevo*"))
+        if ins.WINDOWS:   # el programa abierto no se borra: queda como .viejo hasta la próxima vez
+            assert len(list(carpeta.glob("*.viejo"))) == 2
+        ins.limpiar_viejos(carpeta)
+        assert not list(carpeta.glob("*.viejo"))
     finally:
-        actualizaciones.copiar_al_portapapeles = original
+        ins.descargar, ins.comprobar, ins.vigilante.detener, ins.reactivar_avisos = originales
+
+    # Sin ser la versión instalada (código fuente o pruebas), nunca se ofrece instalar
+    assert not ins.debe_instalarse()
 
 
 def probar_mascota(carpeta):
@@ -814,5 +896,7 @@ if __name__ == "__main__":
         asyncio.run(probar_aviso_actualizacion(Path(tmp)))
     with tempfile.TemporaryDirectory() as tmp:
         probar_mascota(Path(tmp))
+    with tempfile.TemporaryDirectory() as tmp:
+        probar_instalador(Path(tmp))
     probar_version()
     print("TODAS LAS PRUEBAS PASARON")
