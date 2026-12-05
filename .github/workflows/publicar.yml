@@ -28,8 +28,8 @@ jobs:
       APP: gestion-tareas-${{ matrix.plataforma }}${{ matrix.ext }}
       AVISOS: gestion-tareas-avisos-${{ matrix.plataforma }}${{ matrix.ext }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt pyinstaller
@@ -109,7 +109,7 @@ jobs:
           if ls -d "${TMPDIR:-/tmp}"/_MEI* 2>/dev/null; then echo "Quedaron carpetas temporales"; exit 1; fi
           echo "Instalar / vigilante / desinstalar: OK"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.plataforma }}
           path: paquete/*
@@ -121,7 +121,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
