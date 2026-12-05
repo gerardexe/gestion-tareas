@@ -1,7 +1,8 @@
 # Al subir una etiqueta (ej. v2.2.0): compila la app y el vigilante para cada sistema,
 # los prueba (incluido instalar y desinstalar), publica la versión ("Release") y
 # luego prueba el comando de instalación del README contra la versión publicada.
-# En una rama "prueba-*" hace todo lo anterior SIN publicar (para probar antes).
+# En una rama "prueba-*" hace todo lo anterior SIN publicar (para probar antes): también junta
+# los archivos de los 5 sistemas y revisa que estén todos, pero no crea la versión.
 name: Publicar versión
 
 on:
@@ -115,7 +116,6 @@ jobs:
           path: paquete/*
 
   publicar:
-    if: startsWith(github.ref, 'refs/tags/')
     needs: compilar
     runs-on: ubuntu-latest
     permissions:
@@ -125,11 +125,21 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "Instrucciones de instalación en el README."
+      - name: Comprobar que están los 10 archivos (app y vigilante de cada sistema)
+        run: |
+          ls -l dist
+          for p in windows-x64.exe linux-x64 linux-arm64 macos-x64 macos-arm64; do
+            test -s "dist/gestion-tareas-$p" && test -s "dist/gestion-tareas-avisos-$p" || { echo "Falta: $p"; exit 1; }
+          done
+          test "$(ls dist | wc -l)" -eq 10
+      - name: Crear la versión (solo con una etiqueta, nunca en una rama de prueba)
+        if: startsWith(github.ref, 'refs/tags/')
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "Instrucciones de instalación en el README."
         env:
           GH_TOKEN: ${{ github.token }}
 
   probar-instalador:
+    if: startsWith(github.ref, 'refs/tags/')
     needs: publicar
     strategy:
       matrix:
