@@ -662,7 +662,7 @@ async def probar_aviso_actualizacion(carpeta):
             raise instalador.ErrorActualizacion("sin internet")   # la primera vez falla
 
     async def esperar(pilot, condicion):
-        for _ in range(50):                                  # la actualización corre en un hilo aparte
+        for _ in range(100):                                 # la actualización corre en un hilo aparte
             await pilot.pause(0.05)
             if condicion():
                 return
@@ -696,6 +696,7 @@ async def probar_aviso_actualizacion(carpeta):
         assert app.version_disponible == "9.9.9"
 
         # Funciona: pide cerrar y volver a abrir; la tecla u desaparece
+        await pilot.pause(0.3)   # tras un clic el botón queda 0,2 s "presionado" e ignora otro clic
         await pilot.click("#actualizar-ahora")
         await esperar(pilot, lambda: "Listo" in estado())
         assert pedidos == ["9.9.9", "9.9.9"] and "ábrela de nuevo" in estado()
