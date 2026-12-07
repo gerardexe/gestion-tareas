@@ -549,6 +549,12 @@ class CambiarNombre(ModalScreen):
 
 # ===================== APLICACIÓN PRINCIPAL =====================
 
+class TablaTareas(DataTable):
+    def on_resize(self) -> None:
+        # Aquí la tabla ya tiene su tamaño nuevo; desde el on_resize de la app todavía se lee el anterior
+        self.app.refrescar()   # el ancho del nombre depende del de la tabla
+
+
 class GestorTareas(App):
     TITLE = "Gestión de Tareas"
     ENABLE_COMMAND_PALETTE = False  # sin el panel de Ctrl+P; los temas se cambian con la tecla t
@@ -704,7 +710,7 @@ class GestorTareas(App):
                 yield Input(placeholder="Buscar tarea…  (tecla /)", id="buscar")
                 # cursor_foreground_priority="renderable": en la fila seleccionada, los textos con color propio
                 # (etiquetas de aviso, fechas, prioridades) conservan su color en vez de tomar el del tema
-                yield DataTable(id="tabla", cursor_type="row", cursor_foreground_priority="renderable")
+                yield TablaTareas(id="tabla", cursor_type="row", cursor_foreground_priority="renderable")
                 # Abajo se turnan Mimi y el detalle de la tarea seleccionada
                 with ContentSwitcher(id="abajo", initial="tarjeta-mimi"):
                     with Horizontal(id="tarjeta-mimi"):
@@ -1063,7 +1069,6 @@ class GestorTareas(App):
     def action_panel(self) -> None:
         self.query_one("#panel-mimi").toggle_class("abierto")
         self.dibujar_mimi()
-        self.call_after_refresh(self.refrescar)   # la tabla se angosta o se ensancha
 
     def al_terminar_presentacion(self, nombre) -> None:
         self.mimi["nombre"] = nombre
@@ -1241,9 +1246,6 @@ class GestorTareas(App):
         self.marcar_fila()
         self.mostrar_detalle()
         self.ver_detalle()
-
-    def on_resize(self) -> None:
-        self.call_after_refresh(self.refrescar)   # el ancho del nombre depende del de la pantalla
 
     def on_data_table_row_selected(self) -> None:
         # Enter, o un segundo clic sobre la fila ya seleccionada: marcar / desmarcar.

@@ -221,6 +221,40 @@ def probar_contraste():
             assert contraste >= 4.5, f"{tema.name}: {nombre} se lee mal ({contraste:.1f})"
 
 
+async def probar_tamanos(archivo):
+    """Al achicar, agrandar o minimizar la ventana, las columnas siempre caben en la tabla."""
+    import mascota
+
+    archivo.write_text(json.dumps({"tareas": [
+        {"id": i, "nombre": "Un nombre larguísimo " * 12, "descripcion": "", "estado": "Completada",
+         "prioridad": "Media", "vence": "2026-12-07T18:00"} for i in range(1, 31)],   # 30: con barra lateral
+        "ultimo_id": 30, "mascota": {**mascota.nueva(), "presentada": True}}), encoding="utf-8")
+    app = GestorTareas(archivo)
+    async with app.run_test(size=(120, 32)) as pilot:
+        await cerrar_inicio(pilot)
+        tabla = app.query_one(DataTable)
+
+        async def comprobar(caso):
+            for _ in range(100):
+                await pilot.pause(0.05)
+                libre = tabla.size.width - sum(c.get_render_width(tabla) for c in tabla.ordered_columns)
+                if 0 <= libre <= 5:                      # caben todas, y el nombre aprovecha el espacio
+                    return
+            raise AssertionError(f"{caso}: sobran {libre} espacios")
+
+        for ancho, alto in [(210, 50), (120, 32), (20, 2), (80, 24), (210, 50), (1, 1), (100, 30)]:
+            await pilot.resize_terminal(ancho, alto)
+            if ancho >= 80:
+                await comprobar(f"{ancho}x{alto}")
+        await pilot.press("s")                           # con una ventana emergente abierta
+        await pilot.resize_terminal(160, 40)
+        await pilot.press("escape")
+        await comprobar("ventana emergente")
+        for _ in range(2):                               # el panel de Mimi angosta y ensancha la tabla
+            await pilot.press("m")
+            await comprobar("panel de Mimi")
+
+
 async def probar_bienvenida_sola(archivo):
     """La bienvenida se cierra sola, y un Enter que llega justo tarde no completa una tarea."""
     import gestion_tareas
@@ -955,6 +989,8 @@ if __name__ == "__main__":
         asyncio.run(probar_archivo_danado(Path(tmp)))
     with tempfile.TemporaryDirectory() as tmp:
         asyncio.run(probar_bienvenida_sola(Path(tmp) / "tareas.json"))
+    with tempfile.TemporaryDirectory() as tmp:
+        asyncio.run(probar_tamanos(Path(tmp) / "tareas.json"))
     probar_fechas()
     probar_contraste()
     with tempfile.TemporaryDirectory() as tmp:
