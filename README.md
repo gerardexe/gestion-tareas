@@ -49,7 +49,7 @@ En Windows también puedes abrirla desde el **menú Inicio** ("Gestión de Tarea
 | Tecla | Acción |
 |---|---|
 | `↑` `↓` o mouse | Moverse por las tareas |
-| `a` | Agregar tarea |
+| `a` | Agregar tarea (solo el nombre es obligatorio) |
 | `e` | Editar la tarea seleccionada |
 | `c`, `Enter` o clic sobre la tarea ya seleccionada | Marcar / desmarcar como completada |
 | `d` | Eliminar (pide confirmación) |
@@ -95,7 +95,7 @@ Abajo de la lista vive **Mimi**: muestra su ánimo, su nivel, su racha y su expe
 
 ### Avisos con la app cerrada
 
-Al instalar se activa un pequeño **vigilante** que arranca solo con el computador. Aunque la app esté cerrada, te muestra una **notificación del sistema** cuando llega un recordatorio y cuando una tarea se vence. Mientras la app está abierta, el vigilante se pausa y te avisa la app con su ventana 🔔 (así no recibes avisos dobles). Abajo en la app se ve si están activos; se activan o desactivan con la tecla `v`.
+Al instalar se activa un pequeño **vigilante** que arranca solo con el computador. Aunque la app esté cerrada, te muestra una **notificación del sistema** cuando llega un recordatorio y cuando una tarea se vence. Mientras la app está abierta, el vigilante se pausa y te avisa la app con su ventana 🔔 (así no recibes avisos dobles). Se activan o desactivan con la tecla `v`; si dejan de funcionar, la app lo avisa abajo.
 
 - **Windows:** notificación en la esquina inferior derecha, con el nombre "Gestión de Tareas".
 - **Mac:** Centro de notificaciones. La primera vez el Mac pide permiso para mostrarlas.

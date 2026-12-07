@@ -18,6 +18,9 @@ from textual.widgets import DataTable, Static  # noqa: E402
 from gestion_tareas import (Bienvenida, CambiarNombre, Confirmar, Estadisticas, FormularioTarea,  # noqa: E402
                             GestorTareas, PresentacionMimi)
 
+CIERRE_BIENVENIDA = Bienvenida.SEGUNDOS
+Bienvenida.SEGUNDOS = 600   # que no se cierre sola a mitad de una prueba; probar_bienvenida_sola sí lo prueba
+
 
 async def escribir(pilot, texto):
     for letra in texto:
@@ -72,15 +75,13 @@ async def probar_todo(archivo):
         assert tabla.row_count == 0
         assert "No hay tareas" in str(app.query_one("#detalle", Static).render())
 
-        # ---- 2. Agregar: valida nombre y descripción vacíos ----
+        # ---- 2. Agregar: el nombre es obligatorio ----
         await pilot.press("a")
         assert isinstance(app.screen, FormularioTarea)
         await pilot.click("#guardar")
         assert isinstance(app.screen, FormularioTarea), "aceptó nombre vacío"
         await escribir(pilot, "Estudiar Python")
         await pilot.press("enter")                      # pasa a descripción
-        await pilot.press("enter")                      # descripción vacía
-        assert isinstance(app.screen, FormularioTarea), "aceptó descripción vacía"
         await escribir(pilot, "capitulos 3 y 4")
         await pilot.press("enter")                      # guarda
         await pilot.pause()
@@ -143,7 +144,12 @@ async def probar_todo(archivo):
         assert not isinstance(app.screen, Estadisticas)
 
         # ---- 8. Tema ----
-        await pilot.press("t")
+        avisos, notify = [], app.notify
+        app.notify = lambda mensaje, **_: avisos.append(mensaje)
+        await pilot.press("t", "t", "t", "t")
+        app.notify = notify
+        assert avisos == ["Tema: Oscuro", "Tema: Claro", "Tema: Mimi", "Tema: Oscuro"], avisos
+        assert len({app.color_prioridad(p) for p in ("Alta", "Media", "Baja")}) == 3   # tampoco se repiten aquí
         tema_elegido = app.theme
         assert leer(archivo)["tema"] == tema_elegido
 
@@ -166,7 +172,9 @@ async def probar_todo(archivo):
         assert not isinstance(app.screen, PresentacionMimi)       # la presentación es una sola vez
         assert app.query_one(DataTable).row_count == 1
         assert app.tareas[0]["estado"] == "Completada"
-        assert app.theme == tema_elegido
+        assert app.theme == tema_elegido == "textual-dark"
+        # Textual arranca en "textual-dark": la pantalla debe usar nuestros colores, no los originales
+        assert app.query_one("#mimi-nombre").styles.color.hex == app.color("secondary") == "#5FD4F4"
         assert app.mimi["nombre"] == "Luna" and app.mimi["xp"] == 75     # el mismo día no suma racha
 
         # Panel de Mimi (tecla m) y cambio de nombre
@@ -184,14 +192,62 @@ async def probar_todo(archivo):
         await pilot.press("m")
         await pilot.pause()
         assert not app.query_one("#panel-mimi").has_class("abierto")
-        # el ID 2 se eliminó, pero no se reutiliza
+        # el ID 2 se eliminó, pero no se reutiliza; la descripción es opcional
         await pilot.press("a")
         await escribir(pilot, "Nueva")
-        await pilot.press("enter")
-        await escribir(pilot, "x")
-        await pilot.press("enter")
+        await pilot.press("enter", "enter")
         await pilot.pause()
         assert [t["id"] for t in leer(archivo)["tareas"]] == [1, 3]
+        assert leer(archivo)["tareas"][-1]["descripcion"] == ""
+        # El detalle dice si está completada aunque no tenga fecha
+        await pilot.press("c")
+        assert "✔ Completada · sin fecha límite" in str(app.query_one("#detalle", Static).render())
+
+
+def probar_contraste():
+    """En los tres temas, los textos de color se leen sobre el fondo (4,5 es el mínimo recomendado)."""
+    from textual.color import Color
+    from gestion_tareas import CLARO, MIMI_TEMA, OSCURO
+
+    def luz(color):
+        r, g, b = (v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in color.normalized)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    for tema in (MIMI_TEMA, OSCURO, CLARO):
+        fondo = luz(Color.parse(tema.to_color_system().generate()["surface"]))
+        for nombre in ("primary", "secondary", "accent", "warning", "error", "success"):
+            texto = luz(Color.parse(getattr(tema, nombre)))
+            contraste = (max(texto, fondo) + 0.05) / (min(texto, fondo) + 0.05)
+            assert contraste >= 4.5, f"{tema.name}: {nombre} se lee mal ({contraste:.1f})"
+
+
+async def probar_bienvenida_sola(archivo):
+    """La bienvenida se cierra sola, y un Enter que llega justo tarde no completa una tarea."""
+    import gestion_tareas
+    import mascota
+
+    assert CIERRE_BIENVENIDA == 2
+    archivo.write_text(json.dumps({"tareas": [
+        {"id": 1, "nombre": "Luz", "descripcion": "", "estado": "Pendiente", "prioridad": "Alta"}],
+        "ultimo_id": 1, "mascota": {**mascota.nueva(), "presentada": True}}), encoding="utf-8")
+    reloj = [100.0]
+    original, gestion_tareas.monotonic = gestion_tareas.monotonic, lambda: reloj[0]
+    Bienvenida.SEGUNDOS = 0.2
+    try:
+        app = GestorTareas(archivo)
+        async with app.run_test(size=(100, 32)) as pilot:
+            for _ in range(100):
+                await pilot.pause(0.05)
+                if app.inicio_terminado:
+                    break
+            assert app.inicio_terminado and not isinstance(app.screen, Bienvenida)
+            await pilot.press("enter")
+            assert app.tareas[0]["estado"] == "Pendiente", "el Enter de la bienvenida completó una tarea"
+            reloj[0] += 1
+            await pilot.press("enter")
+            assert app.tareas[0]["estado"] == "Completada"
+    finally:
+        Bienvenida.SEGUNDOS, gestion_tareas.monotonic = 600, original
 
 
 async def probar_archivo_danado(carpeta):
@@ -286,6 +342,11 @@ async def probar_vencimientos(archivo):
 
         # Resumen al abrir
         assert any("1 tarea vencida y 2 tareas por vencer" in a for a in avisos), avisos
+
+        # Columnas: sin ID (la primera es la barrita de la fila seleccionada)
+        assert [str(c.label).strip() for c in tabla.ordered_columns] == [
+            "", "Nombre", "Estado", "Prior.", "Aviso", "Fecha límite"]
+        assert [str(tabla.get_cell_at((f, 2))) for f in (0, 5)] == ["Pendiente", "Completada"]
 
         # Orden: por fecha; sin fecha después; completadas al final
         orden = [tabla.coordinate_to_cell_key((fila, 0)).row_key.value for fila in range(tabla.row_count)]
@@ -615,7 +676,18 @@ async def probar_app_y_vigilante(carpeta):
         assert v.app_abierta(carpeta)                               # la app avisó que está abierta
         await cerrar_inicio(pilot)
         assert "vencio" in leer(archivo)["tareas"][0]["avisados"]
-        assert "Avisos con la app cerrada: activados" in str(app.query_one("#estado-avisos").render())
+        # La línea de avisos solo aparece si deberían funcionar y el vigilante no está corriendo
+        linea = app.query_one("#estado-avisos")
+        assert not linea.display
+        sys.frozen = True
+        try:
+            app.mostrar_estado_avisos()
+            assert linea.display
+            app.avisos_segundo_plano = False             # apagados a propósito: no es un problema
+            app.mostrar_estado_avisos()
+            assert not linea.display
+        finally:
+            del sys.frozen
     v.marcar_app_cerrada(carpeta)
     enviados = []
     v.revisar_una_vez(archivo, ahora, notificar=lambda t, m: enviados.append(t))
@@ -881,7 +953,10 @@ if __name__ == "__main__":
         asyncio.run(probar_todo(Path(tmp) / "uno" / "tareas.json"))
     with tempfile.TemporaryDirectory() as tmp:
         asyncio.run(probar_archivo_danado(Path(tmp)))
+    with tempfile.TemporaryDirectory() as tmp:
+        asyncio.run(probar_bienvenida_sola(Path(tmp) / "tareas.json"))
     probar_fechas()
+    probar_contraste()
     with tempfile.TemporaryDirectory() as tmp:
         asyncio.run(probar_vencimientos(Path(tmp) / "tareas.json"))
     probar_logica_recordatorios()

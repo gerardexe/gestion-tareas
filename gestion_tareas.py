@@ -13,8 +13,10 @@
 # ============================================================
 
 import sys
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
+from time import monotonic
 
 from rich.text import Text
 from textual.app import App, ComposeResult
@@ -22,7 +24,7 @@ from textual.binding import Binding
 from textual.containers import Grid, Horizontal, Vertical, VerticalScroll
 from textual.css.query import NoMatches
 from textual.screen import ModalScreen
-from textual.theme import Theme
+from textual.theme import BUILTIN_THEMES, Theme
 from textual.widgets import (Button, Checkbox, ContentSwitcher, DataTable, Footer, Input, Label, MaskedInput,
                              ProgressBar, Select, Static)
 
@@ -33,26 +35,8 @@ import instalador
 import mascota
 import vigilante
 
-VERSION = "2.5.0"
+VERSION = "2.6.0"
 
-COLOR = {"Alta": "bold red", "Media": "yellow", "Baja": "green"}
-ICONO = {"Alta": "🔴", "Media": "🟡", "Baja": "🟢"}
-# "⚠️" lleva un marcador invisible de emoji: sin él, la app lo mide de 1 espacio pero
-# muchas terminales lo dibujan de 2, y se pega al texto o desalinea las columnas.
-ICONO_AVISO = {fechas.VENCIDA: "⚠️", fechas.URGENTE: "⏰"}
-
-CELESTE = "#4FC3F7"   # bienvenida y bordes (el naranja queda solo para los avisos)
-ROJO = "#FF5252"
-NARANJA = "#FEA62B"
-
-# Color de la fecha límite (y del detalle y el contador) según el aviso
-ESTILO_FECHA = {
-    fechas.VENCIDA: f"bold {ROJO}",
-    fechas.URGENTE: f"bold {NARANJA}",
-    fechas.PRONTO: CELESTE,
-    fechas.SIN_FECHA: "dim",
-    fechas.COMPLETADA: "strike dim",
-}
 # Columna "Aviso": etiquetas rellenas, del mismo ancho y centradas
 ANCHO_ETIQUETA = 12
 
@@ -67,7 +51,11 @@ MIMI_TEMA = Theme(
     success="#6EE7B7",     # verde: prioridad baja, misión completada
     foreground="#EDE7FF", background="#1B1330", surface="#241A40", panel="#2D2150",
 )
-TEMAS = ["mimi", "textual-dark", "textual-light"]
+# Los de Textual, con los textos más legibles (los originales casi no se leían sobre su fondo)
+OSCURO = replace(BUILTIN_THEMES["textual-dark"], primary="#4BA3E8", secondary="#5FD4F4", error="#E8506E")
+CLARO = replace(BUILTIN_THEMES["textual-light"], secondary="#00559E", accent="#8F1D58", warning="#7A4300",
+                error="#A01C3C", success="#14592D")
+TEMAS = {"mimi": "Mimi", "textual-dark": "Oscuro", "textual-light": "Claro"}   # nombre interno: el que se muestra
 
 
 def plural(cantidad, singular, varios):
@@ -93,8 +81,9 @@ def contar_avisos(tareas, ahora):
 # ===================== VENTANAS EMERGENTES =====================
 
 class Bienvenida(ModalScreen):
-    """Presentación al iniciar. Se cierra con Enter, Espacio, Esc o un clic en cualquier parte."""
+    """Presentación al iniciar. Se cierra sola; Enter, Espacio, Esc o un clic la cierran antes."""
 
+    SEGUNDOS = 2
     BINDINGS = [("enter", "cerrar", "Comenzar"), ("space", "cerrar", "Comenzar"), ("escape", "cerrar", "Comenzar")]
 
     def compose(self) -> ComposeResult:
@@ -105,7 +94,14 @@ class Bienvenida(ModalScreen):
             yield Label("Desarrollado por: Gerardo Huarniz Vargas")
             yield Label(f"Versión {VERSION}", classes="nota")
             yield Label(estrellas, classes="estrellas")
-            yield Label("Presiona Enter o haz clic para comenzar", classes="pista")
+            yield Label("Abriendo tus tareas…", classes="pista")
+
+    def on_mount(self) -> None:
+        self.set_timer(self.SEGUNDOS, self.cerrar_sola)
+
+    def cerrar_sola(self) -> None:
+        if self.is_current:   # pudo cerrarse con una tecla justo antes
+            self.dismiss(True)
 
     def on_click(self) -> None:
         self.dismiss()
@@ -135,10 +131,10 @@ class FormularioTarea(ModalScreen):
             yield Label("✏️  Editar tarea" if self.tarea else "➕ Nueva tarea", classes="titulo")
             yield Label("Nombre")
             yield Input(value=t["nombre"], placeholder="Ej: Estudiar para el examen", id="nombre")
-            yield Label("Descripción")
+            yield Label("Descripción (opcional)")
             yield Input(value=t["descripcion"], placeholder="Ej: Capítulos 3 y 4", id="descripcion")
             yield Label("Prioridad")
-            yield Select([(f"{ICONO[p]} {p}", p) for p in datos.PRIORIDADES],
+            yield Select([(Text.assemble(("● ", self.app.color_prioridad(p)), p), p) for p in datos.PRIORIDADES],
                          value=t["prioridad"], allow_blank=False, id="prioridad")
             yield Label("Fecha límite (opcional): día/mes/año  ·  hora de 24 h")
             with Horizontal(classes="fecha-hora"):
@@ -190,13 +186,11 @@ class FormularioTarea(ModalScreen):
             self.guardar()
 
     def guardar(self) -> None:
-        errores = {"nombre": "La tarea necesita un nombre.", "descripcion": "La descripción no puede estar vacía."}
-        for campo, mensaje in errores.items():
-            entrada = self.query_one(f"#{campo}", Input)
-            if not entrada.value.strip():
-                self.notify(mensaje, severity="error")
-                entrada.focus()
-                return
+        nombre = self.query_one("#nombre", Input)
+        if not nombre.value.strip():
+            self.notify("La tarea necesita un nombre.", severity="error")
+            nombre.focus()
+            return
         try:
             vence = fechas.desde_formulario(self.query_one("#fecha", Input).value,
                                             self.query_one("#hora", Input).value)
@@ -208,7 +202,7 @@ class FormularioTarea(ModalScreen):
                          if vence and not (casilla := self.query_one(f"#rec-{codigo}", Checkbox)).disabled
                          and casilla.value]
         self.dismiss({
-            "nombre": self.query_one("#nombre", Input).value.strip(),
+            "nombre": nombre.value.strip(),
             "descripcion": self.query_one("#descripcion", Input).value.strip(),
             "prioridad": self.query_one("#prioridad", Select).value,
             "vence": vence,
@@ -240,8 +234,9 @@ class VentanaRecordatorio(ModalScreen):
         with Vertical(classes="dialogo", id="recordatorio"):
             yield Label(f"🔔 {motivo}", classes="titulo")
             yield Label(Text(t["nombre"], style="bold"))
-            yield Label(Text(t["descripcion"], style="italic"))
-            yield Label(Text(fechas.relativo(t["vence"], self.ahora), style=ESTILO_FECHA.get(nivel, "")),
+            if t["descripcion"]:
+                yield Label(Text(t["descripcion"], style="italic"))
+            yield Label(Text(fechas.relativo(t["vence"], self.ahora), style=f"bold {self.app.color_aviso(nivel)}"),
                         classes="cuando")
             with Horizontal(classes="botones"):
                 yield Button("Ya lo vi", variant="primary", id="visto")
@@ -359,12 +354,13 @@ class Estadisticas(ModalScreen):
         porcentaje = completadas / total * 100 if total else 0
         vencidas, por_vencer = contar_avisos(self.tareas, self.ahora)
 
+        color = self.app.color
         resumen = Text()
         resumen.append("Total de tareas:  ", style="bold").append(f"{total}\n")
-        resumen.append("Completadas:      ", style="bold").append(f"{completadas}\n", style="green")
-        resumen.append("Pendientes:       ", style="bold").append(f"{total - completadas}\n", style="yellow")
-        resumen.append("  ⚠️ Vencidas:    ", style="bold").append(f"{vencidas}\n", style=ESTILO_FECHA[fechas.VENCIDA] if vencidas else "")
-        resumen.append("  ⏰ Por vencer:  ", style="bold").append(f"{por_vencer}", style=ESTILO_FECHA[fechas.URGENTE] if por_vencer else "")
+        resumen.append("Completadas:      ", style="bold").append(f"{completadas}\n", style=color("success"))
+        resumen.append("Pendientes:       ", style="bold").append(f"{total - completadas}\n", style=color("warning"))
+        resumen.append("  ⚠️ Vencidas:    ", style="bold").append(f"{vencidas}\n", style=f"bold {color('error')}" if vencidas else "")
+        resumen.append("  ⏰ Por vencer:  ", style="bold").append(f"{por_vencer}", style=f"bold {color('warning')}" if por_vencer else "")
         resumen.append(" (menos de 24 h)\n", style="dim")
         resumen.append("Progreso general: ", style="bold").append(f"{porcentaje:.1f}%")
 
@@ -372,7 +368,9 @@ class Estadisticas(ModalScreen):
         for p in datos.PRIORIDADES:
             cantidad = sum(1 for t in self.tareas if t["prioridad"] == p)
             barra = "█" * round(cantidad / total * 20) if total else ""
-            por_prioridad.append(f"{ICONO[p]} {p:<6} ").append(f"{barra:<20}", style=COLOR[p]).append(f" {cantidad}\n")
+            estilo = self.app.color_prioridad(p)
+            por_prioridad.append("● ", style=estilo).append(f"{p:<6} ")
+            por_prioridad.append(f"{barra:<20}", style=estilo).append(f" {cantidad}\n")
 
         with Vertical(classes="dialogo"):
             yield Label("📊 Estadísticas", classes="titulo")
@@ -557,7 +555,6 @@ class GestorTareas(App):
 
     # El diseño se escribe con un lenguaje parecido a CSS
     CSS = """
-    $celeste: #4FC3F7;
     Screen { background: $background; }
     #cabecera { height: 1; background: $panel; padding: 0 2; }
     #cabecera Label { width: auto; }
@@ -572,6 +569,7 @@ class GestorTareas(App):
     #tabla { margin: 1 2 0 2; height: 1fr; background: $background; scrollbar-size-horizontal: 0; }
     #tabla > .datatable--header { color: $secondary; background: $background; text-style: bold; }
     #tabla > .datatable--cursor { background: $primary 25%; color: $accent; }
+    #tabla:light > .datatable--cursor { background: $primary 15%; }
     #tabla > .datatable--hover { background: $primary 10%; }
 
     #abajo { margin: 1 2 0 2; height: 7; border: round $primary; background: $surface; padding: 0 2; }
@@ -589,8 +587,8 @@ class GestorTareas(App):
     #progreso Bar > .bar--bar { color: $accent; }
     #progreso Bar > .bar--complete { color: $success; }
     #barra #espacio2 { width: 1fr; }
-    #estado-avisos { margin: 0 2; height: 1; }
-    #actualizacion { margin: 0 2; height: 1; color: $celeste; text-style: bold; display: none; }
+    #estado-avisos { margin: 0 2; height: 1; color: $warning; text-style: bold; display: none; }
+    #actualizacion { margin: 0 2; height: 1; color: $primary; text-style: bold; display: none; }
 
     #panel-mimi { width: 54; display: none; border: round $primary; background: $surface;
                   padding: 0 2; margin: 1 2 1 0; }
@@ -622,11 +620,11 @@ class GestorTareas(App):
     #recordatorio .cuando { margin-top: 1; }
     #cambiar-nombre { width: 50; }
     #cambiar-nombre Input { border: round $primary; }
-    #bienvenida { width: 54; height: auto; padding: 1 2; border: double $celeste; background: $surface; }
+    #bienvenida { width: 54; height: auto; padding: 1 2; border: double $primary; background: $surface; }
     #bienvenida Label { width: 100%; text-align: center; }
-    #bienvenida .estrellas { color: $celeste; }
+    #bienvenida .estrellas { color: $primary; }
     #bienvenida .titulo { margin: 1 0 0 0; }
-    #bienvenida .pista { margin-top: 1; color: $celeste; text-style: bold; }
+    #bienvenida .pista { margin-top: 1; color: $primary; text-style: bold; }
 
     PresentacionMimi { align: center middle; background: $background 70%; }
     #presentacion { width: 72; height: auto; padding: 1 3; border: double $accent; background: $surface; }
@@ -641,7 +639,7 @@ class GestorTareas(App):
     #p-pista { text-align: center; color: $primary; }
 
     .dialogo   { width: 64; height: auto; max-height: 100%; overflow-y: auto;
-                 padding: 1 2; border: thick $celeste; background: $surface; }
+                 padding: 1 2; border: thick $primary; background: $surface; }
     .titulo    { text-style: bold; margin-bottom: 1; }
     .subtitulo { text-style: bold; margin-top: 1; }
     #panel-mimi .subtitulo { width: 100%; text-align: center; color: $secondary; margin: 1 0; }
@@ -690,6 +688,7 @@ class GestorTareas(App):
         self.actualizar_programa = instalador.actualizar   # las pruebas lo reemplazan (no descargan nada)
         self.version_disponible = None
         self.inicio_terminado = False   # bienvenida (y presentación de Mimi) cerradas
+        self.ignorar_enter_hasta = 0    # justo después de que la bienvenida se cierra sola
         self.fila_marcada = None        # fila con la barrita de color a la izquierda
         self.volver_a_mimi = None       # temporizador: del detalle de la tarea de vuelta a Mimi
         self.paso = 0                   # animación (parpadeo, legendario)
@@ -720,7 +719,7 @@ class GestorTareas(App):
                     yield ProgressBar(show_eta=False, show_percentage=False, id="progreso")
                     yield Label(id="espacio2")
                     yield Label(id="alertas")
-                yield Label(id="estado-avisos")
+                yield Label("🔔 Los avisos con la app cerrada no están funcionando (v para reiniciarlos)", id="estado-avisos")
                 yield Label(id="actualizacion")
             with VerticalScroll(id="panel-mimi"):
                 yield Label(id="panel-titulo", classes="titulo-panel")
@@ -737,9 +736,12 @@ class GestorTareas(App):
         yield Footer()
 
     def on_mount(self) -> None:
-        self.register_theme(MIMI_TEMA)
+        for tema in (MIMI_TEMA, OSCURO, CLARO):
+            self.register_theme(tema)
         # Con la llegada de Mimi se estrena su tema; después se respeta el que elija la persona
-        self.theme = self.tema_guardado if self.tema_guardado in TEMAS and not self.mimi_llega else "mimi"
+        self.theme = "mimi"   # siempre primero: Textual arranca en "textual-dark" y no notaría nuestros colores
+        if self.tema_guardado in TEMAS and not self.mimi_llega:
+            self.theme = self.tema_guardado
         if self.mimi_llega:
             mascota.migrar(self.tareas, self.ahora())   # lo hecho antes no da ni quita XP
         # Al cambiar de tema: guardarlo y redibujar (los colores de los avisos dependen del tema)
@@ -776,6 +778,11 @@ class GestorTareas(App):
     def color(self, nombre):
         """Un color del tema actual (accent, primary, warning...)."""
         return getattr(self.current_theme, nombre, None) or getattr(MIMI_TEMA, nombre)
+
+    def color_prioridad(self, prioridad):
+        # Puntos y barras, no textos: usan los tonos vivos originales de cada tema. Alta es siempre rosa.
+        tema = BUILTIN_THEMES.get(self.theme, MIMI_TEMA)
+        return {"Alta": MIMI_TEMA.accent, "Media": tema.warning, "Baja": tema.success}[prioridad]
 
     # ---------- Aviso de versión nueva ----------
     def consultar_version(self) -> None:
@@ -835,19 +842,20 @@ class GestorTareas(App):
         ordenadas = sorted(self.tareas, key=lambda t: (t["estado"] == "Completada", t["vence"] is None,
                                                        fechas.leer(t["vence"]) or datetime.max, t["id"]))
         visibles = [t for t in ordenadas if filtro in t["nombre"].lower() or filtro in t["descripcion"].lower()]
-        punto = {"Alta": self.color("accent"), "Media": self.color("warning"), "Baja": self.color("success")}
         etiqueta = {fechas.VENCIDA: ("VENCIDA", f"bold #FFFFFF on {self.color('error')}"),
-                    fechas.URGENTE: ("POR VENCER", f"bold #1B1330 on {self.color('warning')}"),
+                    fechas.URGENTE: ("POR VENCER", f"bold {'#1B1330' if self.current_theme.dark else '#FFFFFF'} "
+                                                   f"on {self.color('warning')}"),
                     fechas.PRONTO: ("·", f"bold {self.color('secondary')}")}
 
         # Redibujar no es "moverse" por la tabla: sin este prevent, el recuadro de abajo pasaría al detalle
         with tabla.prevent(DataTable.RowHighlighted):
             tabla.clear(columns=True)   # columnas nuevas: así el ancho del nombre se ajusta a la pantalla
-            for clave, titulo in [("id", "ID"), ("nombre", "Nombre"), ("estado", "Estado"), ("prioridad", "Prior.")]:
+            tabla.add_column("", key="marca", width=1)   # la barrita de la fila seleccionada
+            for clave, titulo in [("nombre", "Nombre"), ("estado", "Estado"), ("prioridad", "Prior.")]:
                 tabla.add_column(titulo, key=clave)
             tabla.add_column(Text("Aviso", justify="center"), key="aviso", width=ANCHO_ETIQUETA)
             tabla.add_column("Fecha límite", key="fecha")
-            ancho = max(12, (tabla.size.width or 120) - 64)   # lo que dejan libre las otras 5 columnas
+            ancho = max(12, (tabla.size.width or 120) - 62)   # lo que dejan libre las otras 5 columnas
             for t in visibles:
                 hecha = t["estado"] == "Completada"
                 gris = "dim strike" if hecha else ""
@@ -855,10 +863,10 @@ class GestorTareas(App):
                 texto, estilo = etiqueta.get(nivel, ("—", "dim"))
                 nombre = t["nombre"] if len(t["nombre"]) <= ancho else t["nombre"][:ancho - 1] + "…"
                 tabla.add_row(
-                    Text(f" {t['id']}"),
+                    "",
                     Text(nombre, style=gris),
                     Text(t["estado"], style=gris or self.color("primary")),
-                    Text.assemble(("● ", punto[t["prioridad"]]), (t["prioridad"], gris)),
+                    Text.assemble(("● ", self.color_prioridad(t["prioridad"])), (t["prioridad"], gris)),
                     Text(f"{texto:^{ANCHO_ETIQUETA}}", style=estilo),
                     Text(fechas.formatear(t["vence"]), style=gris or self.color_aviso(nivel)),
                     key=str(t["id"]),
@@ -888,8 +896,8 @@ class GestorTareas(App):
             return
         clave = tabla.coordinate_to_cell_key((tabla.cursor_row, 0)).row_key
         if self.fila_marcada is not None and self.fila_marcada != clave and self.fila_marcada in tabla.rows:
-            tabla.update_cell(self.fila_marcada, "id", Text(f" {self.fila_marcada.value}"))
-        tabla.update_cell(clave, "id", Text.assemble(("▌", self.color("accent")), clave.value))
+            tabla.update_cell(self.fila_marcada, "marca", "")
+        tabla.update_cell(clave, "marca", Text("▌", style=self.color("accent")))
         self.fila_marcada = clave
 
     def mostrar_alertas(self, ahora) -> None:
@@ -914,17 +922,18 @@ class GestorTareas(App):
         if tarea:
             ahora = self.ahora()
             nivel = fechas.nivel(tarea, ahora)
-            if not tarea["vence"]:
+            if nivel == fechas.COMPLETADA:
+                limite = f"fecha límite: {fechas.formatear(tarea['vence'])}" if tarea["vence"] else "sin fecha límite"
+                vence = (f"✔ Completada · {limite}", self.color("success"))
+            elif not tarea["vence"]:
                 vence = ("Sin fecha límite", "dim")
-            elif nivel == fechas.COMPLETADA:
-                vence = (f"✔ Completada · fecha límite: {fechas.formatear(tarea['vence'])}", self.color("success"))
             else:
                 vence = (fechas.relativo(tarea["vence"], ahora), f"bold {self.color_aviso(nivel)}")
             avisar = [fechas.nombre_recordatorio(tarea["vence"], c).lower() for c in tarea["recordatorios"]]
             detalle.update(Text.assemble(
                 (f"{tarea['nombre']}\n", f"bold {self.color('accent')}"),
                 filas([
-                    ("Descripción", tarea["descripcion"], ""),
+                    ("Descripción", tarea["descripcion"] or "—", ""),
                     ("Vence", *vence),
                     ("Recordarme", ", ".join(avisar) if avisar and nivel != fechas.COMPLETADA else "—", ""),
                     ("Prioridad", tarea["prioridad"], ""),
@@ -1074,7 +1083,9 @@ class GestorTareas(App):
         self.dibujar_mimi()
 
     # ---------- Avisos de vencimiento ----------
-    def al_cerrar_bienvenida(self, _=None) -> None:
+    def al_cerrar_bienvenida(self, se_cerro_sola=None) -> None:
+        if se_cerro_sola:
+            self.ignorar_enter_hasta = monotonic() + 1
         if not self.mimi["presentada"]:
             self.push_screen(PresentacionMimi(self.mimi["nombre"], self.mimi["nivel"]),
                              self.al_terminar_presentacion)
@@ -1131,19 +1142,17 @@ class GestorTareas(App):
             self.guardar()
 
     # ---------- Avisos con la app cerrada (vigilante) ----------
+    def vigilante_detenido(self):
+        """Los avisos están activados, pero el vigilante (solo en la versión instalada) no está corriendo."""
+        return (self.avisos_segundo_plano and getattr(sys, "frozen", False)
+                and not vigilante.esta_corriendo(self.archivo.parent))
+
     def mostrar_estado_avisos(self) -> None:
-        if not self.avisos_segundo_plano:
-            texto = Text("🔕 Avisos con la app cerrada: desactivados  (v para activar)", style="dim")
-        elif getattr(sys, "frozen", False) and not vigilante.esta_corriendo(self.archivo.parent):
-            texto = Text("🔔 Avisos con la app cerrada: activados, pero el vigilante no está corriendo "
-                         "(v para reiniciarlo)", style=f"bold {NARANJA}")
-        else:
-            texto = Text("🔔 Avisos con la app cerrada: activados  (v para desactivar)", style="dim")
-        self.query_one("#estado-avisos", Label).update(texto)
+        """La línea de abajo solo aparece si hay un problema."""
+        self.query_one("#estado-avisos", Label).display = self.vigilante_detenido()
 
     def action_avisos(self) -> None:
-        detenido = (self.avisos_segundo_plano and getattr(sys, "frozen", False)
-                    and not vigilante.esta_corriendo(self.archivo.parent))
+        detenido = self.vigilante_detenido()
         if not detenido:  # activado pero detenido: v lo reinicia en vez de apagarlo
             self.avisos_segundo_plano = not self.avisos_segundo_plano
             self.guardar()
@@ -1237,8 +1246,10 @@ class GestorTareas(App):
         self.call_after_refresh(self.refrescar)   # el ancho del nombre depende del de la pantalla
 
     def on_data_table_row_selected(self) -> None:
-        # Enter, o un segundo clic sobre la fila ya seleccionada: marcar / desmarcar
-        self.action_completar()
+        # Enter, o un segundo clic sobre la fila ya seleccionada: marcar / desmarcar.
+        # Un Enter para cerrar la bienvenida que llega justo tarde no debe completar una tarea.
+        if monotonic() >= self.ignorar_enter_hasta:
+            self.action_completar()
 
     # ---------- Acciones (atajos de teclado) ----------
     def action_agregar(self) -> None:
@@ -1314,8 +1325,9 @@ class GestorTareas(App):
 
     def action_cambiar_tema(self) -> None:
         # El cambio se guarda solo, gracias al watch de on_mount
-        self.theme = TEMAS[(TEMAS.index(self.theme) + 1) % len(TEMAS)] if self.theme in TEMAS else TEMAS[0]
-        self.notify(f"Tema: {self.theme}")
+        temas = list(TEMAS)
+        self.theme = temas[(temas.index(self.theme) + 1) % len(temas)]
+        self.notify(f"Tema: {TEMAS[self.theme]}")
 
 
 def main():
