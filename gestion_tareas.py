@@ -35,7 +35,7 @@ import instalador
 import mascota
 import vigilante
 
-VERSION = "2.6.0"
+VERSION = "2.6.1"
 
 # Columna "Aviso": etiquetas rellenas, del mismo ancho y centradas
 ANCHO_ETIQUETA = 12
@@ -293,7 +293,7 @@ class VentanaActualizacion(ModalScreen):
             self.app.call_from_thread(self.terminar, False, f"No se pudo actualizar: {error}. "
                                                          "Todo quedó como estaba; puedes intentarlo de nuevo.")
         else:
-            self.app.call_from_thread(self.terminar, True, f"✔ Listo. Cierra la app (tecla q) y ábrela de nuevo "
+            self.app.call_from_thread(self.terminar, True, f"✓ Listo. Cierra la app (tecla q) y ábrela de nuevo "
                                                         f"para usar la versión {self.nueva}.")
 
     def terminar(self, funciono, mensaje) -> None:
@@ -819,7 +819,7 @@ class GestorTareas(App):
         self.version_disponible = None
         self.refresh_bindings()
         self.query_one("#actualizacion", Label).update(
-            f"✔ Versión {nueva} instalada: cierra la app (tecla q) y ábrela de nuevo para usarla")
+            f"✓ Versión {nueva} instalada: cierra la app (tecla q) y ábrela de nuevo para usarla")
 
     # ---------- Guardar ----------
     def guardar(self) -> None:
@@ -917,7 +917,7 @@ class GestorTareas(App):
         if por_vencer:
             texto.append(f"{por_vencer} por vencer", style=f"bold {self.color('warning')}")
         if not texto and any(t["estado"] == "Pendiente" for t in self.tareas):
-            texto.append("✔ Todo al día", style=self.color("success"))
+            texto.append("✓ Todo al día", style=self.color("success"))
         self.query_one("#alertas", Label).update(texto)
 
     def mostrar_detalle(self) -> None:
@@ -930,7 +930,7 @@ class GestorTareas(App):
             nivel = fechas.nivel(tarea, ahora)
             if nivel == fechas.COMPLETADA:
                 limite = f"fecha límite: {fechas.formatear(tarea['vence'])}" if tarea["vence"] else "sin fecha límite"
-                vence = (f"✔ Completada · {limite}", self.color("success"))
+                vence = (f"✓ Completada · {limite}", self.color("success"))
             elif not tarea["vence"]:
                 vence = ("Sin fecha límite", "dim")
             else:
@@ -983,7 +983,7 @@ class GestorTareas(App):
         self.query_one("#mimi-dibujo", Static).update(mascota.dibujar(m["nivel"], animo, self.paso, recortar=True))
         self.query_one("#mimi-frase", Label).update(frase)
         self.query_one("#mimi-nombre", Label).update(
-            f"{m['nombre']} · Nv. {m['nivel']} · racha de {plural(m['racha'], 'día', 'días')}")
+            f"{m['nombre']} · Nv. {m['nivel']} · 🔥 racha de {plural(m['racha'], 'día', 'días')}")
         self.query_one("#mimi-xp", Label).update(self.barra_xp(10))
         if self.query_one("#panel-mimi").has_class("abierto"):
             self.dibujar_panel(animo)
@@ -998,7 +998,7 @@ class GestorTareas(App):
         self.query_one("#panel-datos", Static).update(filas([
             ("Nivel", f"{m['nivel']} · {forma.lower()}", f"bold {self.color('secondary')}"),
             ("Experiencia", self.barra_xp(12), ""),
-            ("Racha", f"{plural(m['racha'], 'día seguido', 'días seguidos')}", f"bold {self.color('warning')}"),
+            ("Racha", f"🔥 {plural(m['racha'], 'día seguido', 'días seguidos')}", f"bold {self.color('warning')}"),
             ("Completadas", m["completadas"], "bold"),
             ("Agregadas", m["agregadas"], "bold"),
             ("Próximo cambio", siguiente, self.color("secondary")),
@@ -1057,7 +1057,7 @@ class GestorTareas(App):
         ahora = self.ahora()
         motivo = mascota.visitar(self.mimi, ahora.date())
         if motivo:
-            self.dar_xp(mascota.XP_RACHA, motivo)
+            self.dar_xp(mascota.XP_RACHA, f"🔥 {motivo}")
         vencidas = mascota.castigar_vencidas(self.mimi, self.tareas, ahora)
         if vencidas:
             self.notify(f"{self.mimi['nombre']} está triste: -{vencidas * mascota.XP_VENCIDA} XP por "

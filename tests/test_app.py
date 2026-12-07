@@ -182,6 +182,7 @@ async def probar_todo(archivo):
         await pilot.pause()
         assert app.query_one("#panel-mimi").has_class("abierto")
         assert "Luna" in str(app.query_one("#panel-titulo").render())
+        assert "🔥 1 día seguido" in str(app.query_one("#panel-datos").render())
         await pilot.click("#renombrar")
         await pilot.pause()
         assert isinstance(app.screen, CambiarNombre)
@@ -201,7 +202,7 @@ async def probar_todo(archivo):
         assert leer(archivo)["tareas"][-1]["descripcion"] == ""
         # El detalle dice si está completada aunque no tenga fecha
         await pilot.press("c")
-        assert "✔ Completada · sin fecha límite" in str(app.query_one("#detalle", Static).render())
+        assert "✓ Completada · sin fecha límite" in str(app.query_one("#detalle", Static).render())
 
 
 def probar_contraste():
@@ -373,6 +374,9 @@ async def probar_vencimientos(archivo):
         # Lo de antes no da ni quita XP: solo la racha del día
         assert app.mimi["nivel"] == 2 and app.mimi["xp"] == 15, app.mimi
         assert not any("está triste" in a for a in avisos)
+
+        assert "🔥 Racha de 1 día. +15 XP" in avisos, avisos
+        assert "🔥 racha de 1 día" in str(app.query_one("#mimi-nombre").render())
 
         # Resumen al abrir
         assert any("1 tarea vencida y 2 tareas por vencer" in a for a in avisos), avisos
